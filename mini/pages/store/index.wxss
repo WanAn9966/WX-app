@@ -1,0 +1,11 @@
+.search{background:#f3f5fa;padding:0 12px;border-radius:14px;min-height:46px}
+.search input{font-size:16px;flex:1;min-width:0;height:44px}
+.hero{margin:16px 0 10px;background:linear-gradient(117deg,#143ab3,#396fff);border-radius:18px;justify-content:space-between;text-align:left;padding:36rpx;color:white;overflow:hidden}
+.eyebrow{color:#d8e8ff;letter-spacing:1px;font-size:12px}
+.hero .headline{margin:10rpx 0 24rpx}
+.more{padding:6px 14px;background:white;border-radius:24px;font-size:12px;color:#1943be}
+.illustration{width:212rpx;height:212rpx;display:flex;align-items:center;justify-content:center;border:1px solid #ffffff52;border-radius:50%;transform:rotate(-12deg);box-shadow:0 0 0 15px #ffffff0a,0 0 0 32px #ffffff0a}
+.illustration image{width:140rpx;height:140rpx}
+.tabs{margin-top:6px;justify-content:space-between}
+.tabs button{border-radius:0;font-size:14px;color:#63738d;border-bottom:3px solid transparent}
+.tabs .active{color:#2456e6;font-weight:650;border-bottom-color:#2456e6}

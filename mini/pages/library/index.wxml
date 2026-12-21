@@ -1,0 +1,21 @@
+<view class="page">
+  <view class="row spread">
+    <view class="title">已解锁 {{items.length}} 份</view>
+    <button class="link" bindtap="orders">全部订单</button>
+  </view>
+  <button wx:for="{{items}}" wx:key="id" class="row product" data-id="{{item.id}}" bindtap="download">
+    <view class="cover {{item.tone}}"><image src="/assets/{{item.icon}}.png"/><text>{{item.format}}</text></view>
+    <view class="grow">
+      <view class="title">{{item.title}}</view>
+      <view class="muted">v{{item.version}}　{{item.size}}</view>
+      <view class="accent">电脑下载</view>
+    </view>
+  </button>
+  <view wx:if="{{!items.length}}" class="empty">
+    <image src="/assets/BookMarked-on.png"/>
+    <view class="headline">还没有购买资料</view>
+    <view class="muted">模拟购买后，资料会出现在这里</view>
+    <button class="primary" bindtap="shop">逛逛商店</button>
+  </view>
+  <view class="footnote">订单仅在本次演示中保存</view>
+</view>

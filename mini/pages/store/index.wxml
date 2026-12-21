@@ -1,0 +1,36 @@
+<view class="page">
+  <view class="home-page-header">
+    <view class="search row">
+      <image class="icon" src="/assets/Search.png"/>
+      <input placeholder="搜索项目、题库或技术栈" value="{{query}}" bindinput="search" confirm-type="search"/>
+      <button class="link" wx:if="{{query}}" bindtap="clear">清空</button>
+    </view>
+    <button wx:if="{{!query && kind === 'all'}}" class="hero row" data-id="{{featured.id}}" bindtap="open">
+      <view>
+        <view class="eyebrow">编辑精选　/　项目源码</view>
+        <view class="headline">{{featured.title}}</view>
+        <text class="more">查看样例</text>
+      </view>
+      <view class="illustration"><image src="/assets/Layers.png"/></view>
+    </button>
+  </view>
+  <view class="home-page-container">
+    <view class="row tabs">
+      <button wx:for="{{tabs}}" wx:key="id" class="{{kind === item.id ? 'active' : ''}}" data-id="{{item.id}}" bindtap="filter">{{item.name}}</button>
+    </view>
+    <button wx:for="{{items}}" wx:key="id" class="row product" data-id="{{item.id}}" bindtap="open">
+      <view class="cover {{item.tone}}"><image src="/assets/{{item.icon}}.png"/><text>{{item.format}}</text></view>
+      <view class="grow">
+        <view class="title">{{item.title}}</view>
+        <view class="muted">{{item.keywords}}</view>
+        <text wx:if="{{item.owned}}" class="accent">已购</text>
+        <text wx:else class="price">¥{{item.price}}</text>
+      </view>
+    </button>
+    <view wx:if="{{!items.length}}" class="empty">
+      <view class="title">没有找到相关资料</view>
+      <button class="secondary" bindtap="clear">清除筛选</button>
+    </view>
+  </view>
+  <view class="footnote">内部演示 · 所有商品均为样例，不会扣款</view>
+</view>

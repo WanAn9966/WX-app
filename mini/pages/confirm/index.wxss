@@ -1,0 +1,6 @@
+.step{text-align:center;padding:12px 0}
+.step>image{width:58px;height:58px;margin:22px 0}
+.step button{margin-top:12px}
+.computer{padding:20px;border:1px solid #dae2f1;border-radius:18px;margin:18px 0}
+.computer image{width:96px;height:96px;margin:10px}
+.code{color:#1749d4;font-size:36px;letter-spacing:9px;font-weight:bold}

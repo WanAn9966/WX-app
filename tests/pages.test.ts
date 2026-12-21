@@ -1,0 +1,57 @@
+import { expect, it, vi } from 'vitest'
+
+it('浏览、取消付款、解锁、跨页取件和重置', async () => {
+  const open = vi.fn()
+  let confirmed = false
+  vi.stubGlobal('wx', {
+    navigateTo: open, switchTab: open, showToast: vi.fn(),
+    showModal: (cfg: any) => cfg.success({confirm: confirmed})
+  })
+  const pages: any[] = []
+  vi.stubGlobal('Page', (page: any) => {
+    page.setData = (patch: object) => Object.assign(page.data, patch)
+    pages.push(page)
+  })
+  await import('../mini/pages/store/index')
+  await import('../mini/pages/detail/index')
+  await import('../mini/pages/library/index')
+  await import('../mini/pages/orders/index')
+  await import('../mini/pages/confirm/index')
+  const [store, detail, library, orders, confirm] = pages
+  const click = (id: string) => ({currentTarget: {dataset: {id}}})
+  store.onShow()
+  store.search({detail: {value: 'Java'}})
+  store.filter(click('interview'))
+  expect(store.data.items.map((item: any) => item.id)).toEqual(['java'])
+  store.clear()
+  expect(store.data.items.length).toBe(5)
+  store.open(click('java'))
+  expect(open).toHaveBeenCalledWith({url:'/pages/detail/index?id=java'})
+  detail.onLoad({id:'java'})
+  detail.onShow()
+  detail.buy()
+  library.onShow()
+  expect(library.data.items).toHaveLength(0)
+  confirmed = true
+  detail.buy()
+  library.onShow()
+  expect(library.data.items[0].id).toBe('java')
+  library.download(click('java'))
+  expect(open).toHaveBeenCalledWith({url:'/pages/confirm/index?id=java'})
+  confirm.onLoad({id:'java'})
+  confirm.scan()
+  expect(confirm.data.stage).toBe('match')
+  confirm.cancel()
+  expect(confirm.data.stage).toBe('start')
+  confirm.scan()
+  confirm.authorize()
+  expect(confirm.data.stage).toBe('ready')
+  confirm.take()
+  expect(confirm.data.stage).toBe('done')
+  orders.onShow()
+  expect(orders.data.orders).toHaveLength(1)
+  orders.reset()
+  library.onShow()
+  expect(library.data.items).toHaveLength(0)
+  vi.unstubAllGlobals()
+})

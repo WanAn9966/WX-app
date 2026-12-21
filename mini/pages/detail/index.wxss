@@ -1,0 +1,6 @@
+.detail{padding-bottom:calc(106px + env(safe-area-inset-bottom))}
+.copy{display:block;line-height:1.85;margin-top:8px;color:#435674}
+.info{margin:7px 0;color:#52637f;font-size:14px}
+.space{margin-top:22px}
+.dock{position:fixed;bottom:0;left:0;right:0;padding:12px 30rpx calc(12px + env(safe-area-inset-bottom));border-top:1px solid #e4eaf2;background:white}
+.dock .muted{max-width:30%;margin-right:12px;font-size:12px}

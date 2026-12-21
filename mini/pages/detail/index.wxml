@@ -1,0 +1,29 @@
+<view class="page detail" wx:if="{{card}}">
+  <view class="row">
+    <view class="cover {{card.tone}}"><image src="/assets/{{card.icon}}.png"/><text>{{card.format}}</text></view>
+    <view class="grow">
+      <view class="headline">{{card.title}}</view>
+      <view class="muted">{{card.keywords}}</view>
+      <view class="price">¥{{card.price}}</view>
+    </view>
+  </view>
+  <view class="paragraph">{{card.audience}}</view>
+  <view class="panel">
+    <view class="title">内容样例</view>
+    <text class="copy">{{card.preview}}</text>
+  </view>
+  <view class="title">交付清单</view>
+  <view class="paragraph">{{card.contents}}</view>
+  <view class="info">文件　{{card.filename}}</view>
+  <view class="info">版本　v{{card.version}}　/　{{card.format}}　/　{{card.size}}</view>
+  <view class="info">环境　{{card.environment}}</view>
+  <view class="title space">购买说明</view>
+  <view class="paragraph">仅供个人学习，禁止转售。可重复领取购买时的版本。售后请凭订单号联系店主。</view>
+  <view class="muted">内部演示，不会扣款或提供真实文件。</view>
+  <view class="row dock">
+    <text class="muted">需使用电脑扫码下载</text>
+    <button class="primary grow" wx:if="{{owned}}" bindtap="download">去下载</button>
+    <button class="primary grow" wx:else bindtap="buy">模拟购买 ¥{{card.price}}</button>
+  </view>
+</view>
+<view wx:else class="empty">未找到演示商品</view>

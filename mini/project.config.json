@@ -1,0 +1,15 @@
+{
+  "appid": "touristappid",
+  "projectname": "study-store-demo",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "./",
+  "setting": {
+    "es6": true,
+    "postcss": true,
+    "minified": true,
+    "useCompilerPlugins": [
+      "typescript"
+    ],
+    "urlCheck": true
+  }
+}
