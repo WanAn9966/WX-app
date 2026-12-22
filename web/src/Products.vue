@@ -29,7 +29,7 @@ const shown=computed(()=>rows.value.filter(row=> (filter.value==='all'||row.stat
   && [row.meta.title,...row.meta.tags].some(t=>t.toLowerCase().includes(query.value.toLowerCase().trim()))))
 const price=(fen:number)=>(fen/100).toFixed(2)
 const size=(n:number)=>n<1000000?Math.ceil(n/1000)+' KB':(n/1000000).toFixed(1)+' MB'
-const steps=computed(()=>[!!meta.value.title.trim(),!!(selected.value || current.value?.file),!!meta.value.preview.trim(),meta.value.approved])
+const steps=computed(()=>[!!meta.value.title.trim(),!!(selected.value || (current.value?.file && !current.value.pending)),!!meta.value.preview.trim(),meta.value.approved])
 const chosenName=computed(()=>selected.value?.name ?? current.value?.file?.filename)
 
 async function request(url:string,body?:object){
@@ -121,7 +121,7 @@ async function save(preview:boolean){
   if(!id.value){
     const created=await request('/owner/drafts',{...meta.value,parentId:parent.value})
     id.value=created.id
-  }else await request('/owner/'+id.value+'/edit',meta.value)
+  }else await request('/owner/'+id.value+'/edit',{...meta.value,replacing:!!selected.value})
   await refresh()
   if(selected.value){
     try{await upload('file')}finally{note.value='';await refresh()}
@@ -211,6 +211,7 @@ async function action(type:string){
               <small>单个文件不超过 200 MB，保存时上传至本机</small>
               <input type="file" aria-label="选择原件" ref="fileInput" accept=".pdf,.zip" @change="choose">
             </label>
+            <p v-if="current?.pending" role="alert">替换原件尚未完成，请重新选择文件后保存。原文件不会随新说明展示。</p>
             <div v-if="current?.file" class="details">
               <b>{{current.file.filename}}</b>　{{size(current.file.bytes)}}
               <small>SHA-256　{{current.file.sha256}}</small>
@@ -248,6 +249,7 @@ async function action(type:string){
               <template v-else-if="current">
                 <button class="primary" @click="edit(current,true)"><Plus/>发布新版本草稿</button>
                 <button class="secondary" v-if="current.state==='preview'" @click="run(()=>action('offline'))">普通下架</button>
+                <p v-if="current.state==='offline'">{{current.reason}}</p>
                 <button class="secondary" v-if="current.state==='offline'" @click="run(()=>action('preview'))">恢复本机展示</button>
                 <template v-if="current.state!=='blocked'">
                   <label>紧急停发原因<input v-model="reason" placeholder="例如发现敏感信息"></label>

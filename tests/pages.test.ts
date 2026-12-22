@@ -84,6 +84,13 @@ it('浏览、取消付款、解锁、跨页取件和重置', async () => {
   detail.buy()
   library.onShow()
   expect(library.data.items).toHaveLength(0)
+  request.mockImplementationOnce(options => {
+    store.search({detail:{value:'本机'}})
+    options.success({statusCode:200,data:[localCard]})
+  })
+  store.loadLocal()
+  vi.advanceTimersByTime(110)
+  expect(store.data.items).toHaveLength(1)
   request.mockImplementationOnce(options => options.fail())
   await store.loadLocal()
   expect(store.data.items).toHaveLength(0)

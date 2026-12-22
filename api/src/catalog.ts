@@ -14,7 +14,7 @@ type Meta = Record<typeof fields[number],string> & {
 }
 export type Version = {
   id:string; product:string; state:'draft'|'offline'|'blocked'|'preview'
-  meta:Meta; file:Original|null; reason:string|null; shown_at:Date|null
+  meta:Meta; file:Original|null; pending:boolean; reason:string|null; shown_at:Date|null
 }
 
 function price(value:number) {
@@ -46,7 +46,7 @@ export function catalog(db:PGlite, dir:string) {
     const meta = metadata(body)
     if (!meta.title) throw new Problem(422,'请填写标题')
     const id = randomUUID()
-    const product = body.parentId ? (await find(body.parentId)).product : id
+    const product = body.parentId ? (await find(body.parentId)).product : randomUUID()
     await db.query('INSERT INTO versions(id, product, meta) VALUES ($1,$2,$3)',[id,product,JSON.stringify(meta)])
     return {id}
   }
@@ -55,9 +55,10 @@ export function catalog(db:PGlite, dir:string) {
     const row = await find(id)
     if (restore && !row.file) throw new Problem(409,'没有可恢复的原件')
     if (!restore && row.state !== 'draft') throw new Problem(409,'换文件请新建版本')
+    if (!restore && row.file) await db.query("UPDATE versions SET pending=true WHERE id=$1 AND state='draft'",[id])
     const file = await save(dir,name,stream,size,restore && row.file ? row.file : undefined)
     if (!restore) {
-      const res = await db.query("UPDATE versions SET file=$2 WHERE id=$1 AND state='draft' RETURNING id",[id,JSON.stringify(file)])
+      const res = await db.query("UPDATE versions SET file=$2,pending=false WHERE id=$1 AND state='draft' RETURNING id",[id,JSON.stringify(file)])
       if (!res.rows.length) throw new Problem(409,'版本状态发生变化，请刷新')
     }
     return {ok:true}
@@ -70,7 +71,7 @@ export function catalog(db:PGlite, dir:string) {
     return {filename:row.file.filename,stream:createReadStream(await verify(dir,row.file))}
   }
 
-  async function change(id:string, action:string, body: Meta & {reason?:string}) {
+  async function change(id:string, action:string, body: Meta & {reason?:string; replacing?:boolean}) {
     if (action === 'publish') throw new Problem(403,'尚未获准正式销售，仅可本机预览')
     return db.transaction(async tx => {
       const row = (await tx.query<Version>('SELECT * FROM versions WHERE id=$1 FOR UPDATE',[id])).rows[0]
@@ -79,26 +80,27 @@ export function catalog(db:PGlite, dir:string) {
       if (action === 'edit' && state === 'draft') {
         const next = metadata(body)
         if (!next.title) throw new Problem(422,'请填写标题')
-        await tx.query('UPDATE versions SET meta=$2 WHERE id=$1',[id,JSON.stringify(next)])
+        await tx.query('UPDATE versions SET meta=$2,pending=pending OR $3 WHERE id=$1',[id,JSON.stringify(next),body.replacing===true])
       } else if (action === 'price') {
         await tx.query('UPDATE versions SET meta=$2 WHERE id=$1',[id,JSON.stringify({...meta,priceFen:price(body.priceFen)})])
       } else if (action === 'preview' && (state === 'draft' || state === 'offline')) {
+        if (row.pending) throw new Problem(422,'替换尚未完成，请重新上传原件')
         if (!file || !meta.approved || fields.some(k=>!meta[k]))
           throw new Problem(422,'请填写完整资料、上传原件并确认销售授权')
         await verify(dir,file)
         const dup = await tx.query("SELECT id FROM versions WHERE product=$1 AND id<>$2 AND state<>'draft' AND meta->>'version'=$3",[product,id,meta.version])
         if (dup.rows.length) throw new Problem(409,'同一商品的版本号不能重复')
-        await tx.query("UPDATE versions SET state='offline' WHERE product=$1 AND state='preview'",[product])
-        await tx.query("UPDATE versions SET state='preview',shown_at=now() WHERE id=$1",[id])
+        await tx.query("UPDATE versions SET state='offline',reason='换版自动下架' WHERE product=$1 AND state='preview'",[product])
+        await tx.query("UPDATE versions SET state='preview',reason=NULL,shown_at=now() WHERE id=$1",[id])
       } else if (action === 'offline' && state === 'preview') {
-        await tx.query("UPDATE versions SET state='offline' WHERE id=$1",[id])
+        await tx.query("UPDATE versions SET state='offline',reason='店主普通下架' WHERE id=$1",[id])
       } else if (action === 'block' && (state === 'preview'||state === 'offline')) {
         if (typeof body.reason !== 'string' || !body.reason.trim()) throw new Problem(422,'请说明停发原因')
         await tx.query("UPDATE versions SET state='blocked',reason=$2 WHERE id=$1",[id,body.reason.trim()])
       } else if (action === 'review' && state === 'blocked' && body.approved === true) {
         if (!file) throw new Problem(409,'未找到原件')
         await verify(dir,file)
-        await tx.query("UPDATE versions SET state='offline' WHERE id=$1",[id])
+        await tx.query("UPDATE versions SET state='offline',reason='已复核，原停发原因：'||reason WHERE id=$1",[id])
       } else throw new Problem(409,'当前状态不允许此操作')
       return {ok:true}
     })

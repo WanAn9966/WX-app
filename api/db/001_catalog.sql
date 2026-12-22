@@ -8,5 +8,6 @@ CREATE TABLE IF NOT EXISTS versions (
   created_at timestamptz NOT NULL DEFAULT now(),
   shown_at timestamptz
 );
+ALTER TABLE versions ADD COLUMN IF NOT EXISTS pending boolean NOT NULL DEFAULT false;
 CREATE UNIQUE INDEX IF NOT EXISTS single_preview ON versions(product) WHERE state='preview';
 CREATE UNIQUE INDEX IF NOT EXISTS published_version ON versions(product,(meta->>'version')) WHERE state<>'draft';
