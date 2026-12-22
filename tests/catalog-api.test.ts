@@ -1,0 +1,138 @@
+import { beforeAll, afterAll, expect, it } from 'vitest'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PDFDocument } from 'pdf-lib'
+import { zipSync } from 'fflate'
+import { createApp } from '../api/src/app'
+import { checkSize } from '../api/src/storage'
+
+const root = await mkdtemp(join(tmpdir(), 'study-catalog-'))
+const config = { root, password: 'local-test-pass' }
+let app: Awaited<ReturnType<typeof createApp>>
+let cookie: string
+const input = {
+  title:'校园二手交易', kind:'project', priceFen:2990, tags:['Java'], version:'1.0',
+  audience:'Java 初学者', description:'项目示例', contents:'源码与部署文档', preview:'公开样例',
+  license:'仅个人学习', contact:'示例店主', environment:'Java 17', approved:true
+}
+const zip = (text: string) => Buffer.from(zipSync({'hello.txt': Buffer.from(text)}, {level:0}))
+async function login() {
+  const res = await app.inject({method:'POST',url:'/login',payload:{password:config.password}})
+  expect(res.statusCode).toBe(200)
+  cookie = String(res.headers['set-cookie']).split(';')[0]
+}
+beforeAll(async () => {
+  app = await createApp(config)
+  await login()
+}, 30000)
+afterAll(async () => {
+  await app.close()
+  await rm(root,{recursive:true,force:true})
+}, 20000)
+
+const post = (url: string, payload: object = {}) =>
+  app.inject({method:'POST',url,headers:{cookie},payload})
+const draft = async (changes = {}) => {
+  const res = await post('/owner/drafts',{...input,...changes})
+  expect(res.statusCode).toBe(201)
+  return res.json().id as string
+}
+const upload = (id:string, data:Buffer, name='source.zip', op='file') =>
+  app.inject({method:'PUT',url:'/owner/'+id+'/'+op+'?name='+encodeURIComponent(name),
+    headers:{cookie,'content-type':'application/octet-stream'},payload:data})
+const read = (id:string) => app.inject({method:'GET',url:'/owner/'+id+'/file',headers:{cookie}})
+const list = async () => (await app.inject({method:'GET',url:'/owner/items',headers:{cookie}})).json()
+const catalog = async () => (await app.inject({method:'GET',url:'/catalog'})).json()
+
+it('匿名、错误口令和跨站请求均不能管理商品', async () => {
+  expect((await app.inject('/owner/items')).statusCode).toBe(403)
+  expect((await app.inject({method:'POST',url:'/owner/drafts',payload:input})).statusCode).toBe(403)
+  expect((await app.inject({method:'POST',url:'/login',payload:{password:'bad'}})).statusCode).toBe(403)
+  expect((await app.inject({method:'POST',url:'/owner/drafts',headers:{cookie,origin:'https://other.invalid'},payload:input})).statusCode).toBe(403)
+})
+
+it('A01 空文件、超限、伪装、损坏与中断均不生成可预览原件', async () => {
+  const id = await draft()
+  expect(() => checkSize(200000000)).not.toThrow()
+  expect(() => checkSize(200000001)).toThrow()
+  for (const [bytes,name] of [[Buffer.alloc(0),'0.zip'], [Buffer.from('PK'),'a.zip'], [Buffer.from('%PDF-1.7'),'a.pdf'],[zip('x'),'a.exe']] as const) {
+    expect((await upload(id,bytes,name)).statusCode).toBe(422)
+  }
+  const broken = zip('hello')
+  broken[broken.indexOf('hello',40)] ^= 1
+  expect((await upload(id,broken)).statusCode).toBe(422)
+  const corrupt = zip('payload')
+  corrupt[corrupt.indexOf('payload')] ^= 1
+  expect((await upload(id,corrupt)).statusCode).toBe(422)
+  const oversized = await app.inject({method:'PUT',url:'/owner/'+id+'/file?name=a.zip',
+    headers:{cookie,'content-type':'application/octet-stream','content-length':'200000001'},payload:zip('x')})
+  expect(oversized.statusCode).toBe(422)
+  const interrupted = await app.inject({method:'PUT',url:'/owner/'+id+'/file?name=a.zip',
+    headers:{cookie,'content-type':'application/octet-stream','content-length':'200'},payload:zip('x')})
+  expect(interrupted.statusCode).toBe(422)
+  expect((await post('/owner/'+id+'/preview')).statusCode).toBe(422)
+  expect((await list()).find((x:any)=>x.id===id)).toMatchObject({state:'draft',file:null})
+})
+
+it('缺少文字样例或销售授权不能展示，正式上架入口关闭', async () => {
+  const id = await draft({preview:'',approved:false})
+  const pdf = await PDFDocument.create()
+  pdf.addPage()
+  expect((await upload(id,Buffer.from(await pdf.save()),'笔记.pdf')).statusCode).toBe(200)
+  expect((await post('/owner/'+id+'/preview')).statusCode).toBe(422)
+  expect((await post('/owner/'+id+'/edit',{...input,approved:false})).statusCode).toBe(200)
+  expect((await post('/owner/'+id+'/preview')).statusCode).toBe(422)
+  expect((await post('/owner/'+id+'/edit',input)).statusCode).toBe(200)
+  expect((await post('/owner/'+id+'/publish')).statusCode).toBe(403)
+  expect(await catalog()).toEqual([])
+})
+
+it('A02 A07 换版和改价保留旧文件，公开字段不泄露原件，普通下架和紧急停发互相独立', async () => {
+  const id = await draft()
+  const first = zip('v1')
+  expect((await upload(id,first)).statusCode).toBe(200)
+  expect((await post('/owner/'+id+'/preview')).statusCode).toBe(200)
+  const items = await catalog()
+  expect(items[0]).toMatchObject({title:input.title,preview:'公开样例',priceFen:2990,filename:'source.zip',icon:'CodeXml',tone:'blue'})
+  expect(JSON.stringify(items)).not.toMatch(/sha256|storage|approved|objects|sourcePath|fileKey/)
+  expect((await app.inject('/owner/'+id+'/file')).statusCode).toBe(403)
+  expect((await upload(id,zip('overwrite'))).statusCode).toBe(409)
+  expect((await post('/owner/'+id+'/price',{priceFen:1990})).statusCode).toBe(200)
+  expect((await catalog())[0].priceFen).toBe(1990)
+  const next = await draft({parentId:id,version:'2.0'})
+  const second = zip('v2')
+  await upload(next,second)
+  expect((await post('/owner/'+next+'/preview')).statusCode).toBe(200)
+  expect((await catalog()).map((x:any)=>x.version)).toEqual(['2.0'])
+  expect((await read(id)).rawPayload).toEqual(first)
+  expect((await read(next)).rawPayload).toEqual(second)
+  expect((await post('/owner/'+next+'/offline')).statusCode).toBe(200)
+  expect(await catalog()).toEqual([])
+  expect((await read(next)).rawPayload).toEqual(second)
+  expect((await post('/owner/'+id+'/block',{reason:'泄露风险'})).statusCode).toBe(200)
+  expect((await read(id)).statusCode).toBe(403)
+  expect((await post('/owner/'+id+'/preview')).statusCode).toBe(409)
+  expect((await post('/owner/'+id+'/review',{approved:true})).statusCode).toBe(200)
+  expect(await catalog()).toEqual([])
+  expect((await read(id)).rawPayload).toEqual(first)
+})
+
+it('存储重启后可打开原文件，损坏时阻止展示，恢复仅接受相同内容，旧会话失效',async()=>{
+  const id = await draft()
+  const bytes = zip('saved')
+  await upload(id,bytes)
+  await app.close()
+  app = await createApp(config)
+  expect((await app.inject({url:'/owner/items',headers:{cookie}})).statusCode).toBe(403)
+  await login()
+  expect((await read(id)).rawPayload).toEqual(bytes)
+  const file = (await list()).find((x:any)=>x.id===id).file
+  await writeFile(join(root,'objects',file.sha256), 'damaged')
+  expect((await post('/owner/'+id+'/preview')).statusCode).toBe(409)
+  expect((await upload(id,zip('wrong'),'source.zip','restore')).statusCode).toBe(422)
+  expect((await upload(id,bytes,'source.zip','restore')).statusCode).toBe(200)
+  expect((await read(id)).rawPayload).toEqual(bytes)
+  await post('/logout')
+  expect((await read(id)).statusCode).toBe(403)
+},30000)

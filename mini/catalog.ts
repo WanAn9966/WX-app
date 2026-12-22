@@ -18,6 +18,9 @@ export interface Card {
   tone: string
 }
 
+export type LocalCard = Card & {description:string; contact:string; license:string}
+export const localCards: LocalCard[] = []
+
 export const cards: Card[] = [
   {
     id: 'campus', title: '校园二手交易项目', kind: 'project',
@@ -81,7 +84,7 @@ export function display(card: Card) {
     ...card,
     price: (card.priceFen / 100).toFixed(2),
     size: (card.bytes / 1000000).toFixed(1) + ' MB',
-    format: card.filename.endsWith('.zip') ? 'ZIP' : 'PDF',
+    format: card.filename.toLowerCase().endsWith('.zip') ? 'ZIP' : 'PDF',
     keywords: card.tags.join(' · ')
   }
 }

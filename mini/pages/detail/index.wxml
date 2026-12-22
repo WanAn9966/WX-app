@@ -8,6 +8,7 @@
     </view>
   </view>
   <view class="paragraph">{{card.audience}}</view>
+  <view wx:if="{{local}}" class="paragraph">{{card.description}}</view>
   <view class="panel">
     <view class="title">内容样例</view>
     <text class="copy">{{card.preview}}</text>
@@ -17,6 +18,13 @@
   <view class="info">文件　{{card.filename}}</view>
   <view class="info">版本　v{{card.version}}　/　{{card.format}}　/　{{card.size}}</view>
   <view class="info">环境　{{card.environment}}</view>
+  <block wx:if="{{local}}">
+    <view class="title space">使用许可</view>
+    <view class="paragraph">{{card.license}}</view>
+    <view class="info">售后　{{card.contact}}</view>
+    <view class="dock muted">本机资料仅供预览，未开放购买</view>
+  </block>
+  <block wx:else>
   <view class="title space">购买说明</view>
   <view class="paragraph">仅供个人学习，禁止转售。可重复领取购买时的版本。售后请凭订单号联系店主。</view>
   <view class="muted">内部演示，不会扣款或提供真实文件。</view>
@@ -25,5 +33,6 @@
     <button class="primary grow" wx:if="{{owned}}" bindtap="download">去下载</button>
     <button class="primary grow" wx:else bindtap="buy">模拟购买 ¥{{card.price}}</button>
   </view>
+  </block>
 </view>
 <view wx:else class="empty">未找到演示商品</view>

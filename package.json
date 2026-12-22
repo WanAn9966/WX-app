@@ -1,15 +1,33 @@
 {
   "name": "study-store-demo",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "scripts": {
     "test:unit": "vitest run --dir tests --exclude \"**/*.spec.ts\"",
-    "typecheck": "tsc -p mini",
-    "test": "npm run typecheck && npm run test:unit"
+    "typecheck": "tsc -p mini && vue-tsc --noEmit -p tsconfig.json",
+    "test": "npm run typecheck && npm run test:unit",
+    "build": "vite build web --config web/vite.config.ts",
+    "admin": "npm run build && tsx api/src/start.ts"
   },
   "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/yauzl": "3.4.0",
+    "@vitejs/plugin-vue": "6.1.2",
+    "fflate": "0.8.4",
     "miniprogram-api-typings": "5.3.2",
+    "tsx": "4.23.16",
     "typescript": "5.9.3",
-    "vitest": "4.0.18"
+    "vite": "7.3.8",
+    "vitest": "4.0.18",
+    "vue-tsc": "3.4.4"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.3.16",
+    "@fastify/static": "8.3.0",
+    "fastify": "5.12.10",
+    "lucide-vue-next": "0.562.0",
+    "pdf-lib": "1.17.1",
+    "vue": "3.5.48",
+    "yauzl": "3.4.0"
   }
 }

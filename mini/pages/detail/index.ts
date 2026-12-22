@@ -1,11 +1,11 @@
-import { cards, display } from '../../catalog'
+import { cards, display, localCards } from '../../catalog'
 import { demo } from '../../demo'
 
 Page({
-  data: { card: null as ReturnType<typeof display> | null, owned: false },
-  onLoad({id}) {
-    const card = cards.find(item => item.id === id)
-    this.setData({card: card ? display(card) : null})
+  data: { local: false, card: null as ReturnType<typeof display> | null, owned: false },
+  onLoad({id,local}) {
+    const card = (local === '1' ? localCards : cards).find(item => item.id === id)
+    this.setData({local: local === '1', card: card ? display(card) : null})
   },
   onShow() {
     const card = this.data.card
@@ -13,7 +13,7 @@ Page({
   },
   buy() {
     const card = this.data.card
-    if (!card) return
+    if (!card || this.data.local) return
     wx.showModal({
       title: '确认模拟购买',
       content: card.title + '　¥' + card.price + '\n仅演示解锁流程，不会扣款或交付真实文件。',

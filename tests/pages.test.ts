@@ -5,6 +5,7 @@ it('浏览、取消付款、解锁、跨页取件和重置', async () => {
   const open = vi.fn()
   let confirmed = false
   vi.stubGlobal('wx', {
+    getDeviceInfo: () => ({platform:'devtools'}),
     navigateTo: open, switchTab: open, showToast: vi.fn(),
     showModal: (cfg: any) => cfg.success({confirm: confirmed})
   })
@@ -68,6 +69,27 @@ it('浏览、取消付款、解锁、跨页取件和重置', async () => {
   orders.reset()
   library.onShow()
   expect(library.data.items).toHaveLength(0)
+  const {cards} = await import('../mini/catalog')
+  const localCard = {...cards[0], id:'owner-1', title:'本机项目',filename:'DEMO.ZIP',description:'内容',contact:'作者',license:'自用'}
+  const request = vi.fn(options => options.success({statusCode:200,data:[localCard]}))
+  Object.assign(wx,{request})
+  await store.loadLocal()
+  expect(request).toHaveBeenCalledWith(expect.objectContaining({url:'http://127.0.0.1:3217/catalog'}))
+  expect(store.data.items.map((item:any)=>item.title)).toEqual(['本机项目'])
+  store.open(click('owner-1'))
+  expect(open).toHaveBeenCalledWith({url:'/pages/detail/index?id=owner-1&local=1'})
+  detail.onLoad({id:'owner-1',local:'1'})
+  expect(detail.data.card.format).toBe('ZIP')
+  expect(detail.data.card.license).toBe('自用')
+  detail.buy()
+  library.onShow()
+  expect(library.data.items).toHaveLength(0)
+  request.mockImplementationOnce(options => options.fail())
+  await store.loadLocal()
+  expect(store.data.items).toHaveLength(0)
+  expect(store.data.loadError).toBe(true)
+  store.useDemo()
+  expect(store.data.items).toHaveLength(5)
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })

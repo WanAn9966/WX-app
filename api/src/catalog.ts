@@ -1,0 +1,121 @@
+import type { PGlite } from '@electric-sql/pglite'
+import { randomUUID } from 'node:crypto'
+import { createReadStream } from 'node:fs'
+import type { Readable } from 'node:stream'
+import { Problem } from './error'
+import { save, verify, type Original } from './storage'
+
+const fields = ['title','version','audience','description','contents','preview','license','contact','environment'] as const
+type Meta = Record<typeof fields[number],string> & {
+  priceFen:number
+  kind:'project'|'interview'|'other'
+  approved:boolean
+  tags:string[]
+}
+export type Version = {
+  id:string; product:string; state:'draft'|'offline'|'blocked'|'preview'
+  meta:Meta; file:Original|null; reason:string|null; shown_at:Date|null
+}
+
+function price(value:number) {
+  if (!Number.isSafeInteger(value) || value < 1 || value > 99999999)
+    throw new Problem(422,'请输入有效价格，最多两位小数')
+  return value
+}
+
+function metadata(body:Meta): Meta {
+  if (!body || !['project','interview','other'].includes(body.kind) ||
+      !Array.isArray(body.tags) || body.tags.some(x=>typeof x !== 'string' || x.length>40))
+    throw new Problem(422,'请检查分类和标签')
+  const text = {} as Record<typeof fields[number],string>
+  for (const key of fields) {
+    if (typeof body[key] !== 'string' || body[key].length>4000) throw new Problem(422,'请检查资料信息')
+    text[key] = body[key].trim()
+  }
+  return {...text,priceFen:price(body.priceFen),kind:body.kind,tags:body.tags,approved:body.approved===true}
+}
+
+export function catalog(db:PGlite, dir:string) {
+  async function find(id:string) {
+    const item = (await db.query<Version>('SELECT * FROM versions WHERE id=$1',[id])).rows[0]
+    if (!item) throw new Problem(404,'资料不存在')
+    return item
+  }
+
+  async function create(body:Meta & {parentId?:string}) {
+    const meta = metadata(body)
+    if (!meta.title) throw new Problem(422,'请填写标题')
+    const id = randomUUID()
+    const product = body.parentId ? (await find(body.parentId)).product : id
+    await db.query('INSERT INTO versions(id, product, meta) VALUES ($1,$2,$3)',[id,product,JSON.stringify(meta)])
+    return {id}
+  }
+
+  async function upload(id:string, name:string, stream:Readable, size:number, restore:boolean) {
+    const row = await find(id)
+    if (restore && !row.file) throw new Problem(409,'没有可恢复的原件')
+    if (!restore && row.state !== 'draft') throw new Problem(409,'换文件请新建版本')
+    const file = await save(dir,name,stream,size,restore && row.file ? row.file : undefined)
+    if (!restore) {
+      const res = await db.query("UPDATE versions SET file=$2 WHERE id=$1 AND state='draft' RETURNING id",[id,JSON.stringify(file)])
+      if (!res.rows.length) throw new Problem(409,'版本状态发生变化，请刷新')
+    }
+    return {ok:true}
+  }
+
+  async function openOriginal(id:string) {
+    const row = await find(id)
+    if (row.state === 'blocked') throw new Problem(403,'原件已停发')
+    if (!row.file) throw new Problem(404,'尚未上传原件')
+    return {filename:row.file.filename,stream:createReadStream(await verify(dir,row.file))}
+  }
+
+  async function change(id:string, action:string, body: Meta & {reason?:string}) {
+    if (action === 'publish') throw new Problem(403,'尚未获准正式销售，仅可本机预览')
+    return db.transaction(async tx => {
+      const row = (await tx.query<Version>('SELECT * FROM versions WHERE id=$1 FOR UPDATE',[id])).rows[0]
+      if (!row) throw new Problem(404,'资料不存在')
+      const {meta,file,state,product} = row
+      if (action === 'edit' && state === 'draft') {
+        const next = metadata(body)
+        if (!next.title) throw new Problem(422,'请填写标题')
+        await tx.query('UPDATE versions SET meta=$2 WHERE id=$1',[id,JSON.stringify(next)])
+      } else if (action === 'price') {
+        await tx.query('UPDATE versions SET meta=$2 WHERE id=$1',[id,JSON.stringify({...meta,priceFen:price(body.priceFen)})])
+      } else if (action === 'preview' && (state === 'draft' || state === 'offline')) {
+        if (!file || !meta.approved || fields.some(k=>!meta[k]))
+          throw new Problem(422,'请填写完整资料、上传原件并确认销售授权')
+        await verify(dir,file)
+        const dup = await tx.query("SELECT id FROM versions WHERE product=$1 AND id<>$2 AND state<>'draft' AND meta->>'version'=$3",[product,id,meta.version])
+        if (dup.rows.length) throw new Problem(409,'同一商品的版本号不能重复')
+        await tx.query("UPDATE versions SET state='offline' WHERE product=$1 AND state='preview'",[product])
+        await tx.query("UPDATE versions SET state='preview',shown_at=now() WHERE id=$1",[id])
+      } else if (action === 'offline' && state === 'preview') {
+        await tx.query("UPDATE versions SET state='offline' WHERE id=$1",[id])
+      } else if (action === 'block' && (state === 'preview'||state === 'offline')) {
+        if (typeof body.reason !== 'string' || !body.reason.trim()) throw new Problem(422,'请说明停发原因')
+        await tx.query("UPDATE versions SET state='blocked',reason=$2 WHERE id=$1",[id,body.reason.trim()])
+      } else if (action === 'review' && state === 'blocked' && body.approved === true) {
+        if (!file) throw new Problem(409,'未找到原件')
+        await verify(dir,file)
+        await tx.query("UPDATE versions SET state='offline' WHERE id=$1",[id])
+      } else throw new Problem(409,'当前状态不允许此操作')
+      return {ok:true}
+    })
+  }
+  async function visible() {
+    const rows = (await db.query<Version>("SELECT * FROM versions WHERE state='preview' ORDER BY shown_at DESC")).rows
+    return rows.map(({meta,product,file,shown_at}) => {
+      const {approved,...info} = meta
+      if (!file || !shown_at) throw new Error('预览版本缺少文件或日期')
+      const visual = {
+        project:{icon:'CodeXml',tone:'blue'},
+        interview:{icon:'BookOpen',tone:'orange'},
+        other:{icon:'Database',tone:'navy'}
+      }
+      return {...info,...visual[meta.kind],id:product,bytes:file.bytes,filename:file.filename,publishedAt:shown_at.toISOString()}
+    })
+  }
+  return {create,change,upload,openOriginal,visible,
+    list:async () => (await db.query<Version>('SELECT * FROM versions ORDER BY created_at DESC')).rows}
+}

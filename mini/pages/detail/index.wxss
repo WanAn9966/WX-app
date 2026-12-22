@@ -4,3 +4,4 @@
 .space{margin-top:22px}
 .dock{position:fixed;bottom:0;left:0;right:0;padding:12px 30rpx calc(12px + env(safe-area-inset-bottom));border-top:1px solid #e4eaf2;background:white}
 .dock .muted{max-width:30%;margin-right:12px;font-size:12px}
+.detail{overflow-wrap:anywhere}
