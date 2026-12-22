@@ -8,15 +8,25 @@ const tabs = [
 
 Page({
   data: {
-    tabs, query: '', kind: 'all' as Kind | 'all', featured: cards[0],
+    leaving: false, tabs, query: '', kind: 'all' as Kind | 'all', featured: cards[0],
     items: [] as (ReturnType<typeof display> & { owned: boolean })[]
   },
-  onShow() {
-    this.refresh(this.data.query, this.data.kind)
+  timer: 0,
+  onUnload() {
+    clearTimeout(this.timer)
   },
-  refresh(query: string, kind: Kind | 'all') {
+  onShow() {
+    this.refresh(this.data.query, this.data.kind, false)
+  },
+  refresh(query: string, kind: Kind | 'all', animate = true) {
+    clearTimeout(this.timer)
     const items = filterItems(cards, query, kind).map(c => ({...display(c), owned: demo.owns(c.id)}))
-    this.setData({query, kind, items})
+    if (!animate) {
+      this.setData({query, kind, items, leaving: false})
+      return
+    }
+    this.setData({query, kind, leaving: true})
+    this.timer = setTimeout(() => this.setData({items, leaving: false}), 110)
   },
   search(e: WechatMiniprogram.Input) {
     this.refresh(e.detail.value, this.data.kind)

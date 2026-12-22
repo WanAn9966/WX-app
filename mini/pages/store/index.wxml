@@ -18,6 +18,7 @@
     <view class="row tabs">
       <button wx:for="{{tabs}}" wx:key="id" class="{{kind === item.id ? 'active' : ''}}" data-id="{{item.id}}" bindtap="filter">{{item.name}}</button>
     </view>
+    <view class="{{leaving ? 'leaving' : 'entering'}}">
     <button wx:for="{{items}}" wx:key="id" class="row product" data-id="{{item.id}}" bindtap="open">
       <view class="cover {{item.tone}}"><image src="/assets/{{item.icon}}.png"/><text>{{item.format}}</text></view>
       <view class="grow">
@@ -30,6 +31,7 @@
     <view wx:if="{{!items.length}}" class="empty">
       <view class="title">没有找到相关资料</view>
       <button class="secondary" bindtap="clear">清除筛选</button>
+    </view>
     </view>
   </view>
   <view class="footnote">内部演示 · 所有商品均为样例，不会扣款</view>

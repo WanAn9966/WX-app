@@ -4,7 +4,7 @@
       <view class="title">{{card.title}}</view>
       <view class="muted">{{card.filename}}　v{{card.version}}　{{card.size}}</view>
     </view>
-    <view wx:if="{{stage === 'start'}}" class="step">
+    <view wx:if="{{stage === 'start'}}" class="step {{leaving ? 'leaving' : 'entering'}}">
       <view class="headline">在电脑打开下载页</view>
       <view class="paragraph">这是离线演示。下方模拟电脑窗口，无需访问网站或打开相机。</view>
       <view class="computer">
@@ -14,7 +14,7 @@
       </view>
       <button class="primary" bindtap="scan"><image class="icon" src="/assets/ScanLine.png"/>模拟扫码</button>
     </view>
-    <view wx:elif="{{stage === 'match'}}" class="step">
+    <view wx:elif="{{stage === 'match'}}" class="step {{leaving ? 'leaving' : 'entering'}}">
       <view class="headline">核对四位校验码</view>
       <view class="computer">电脑端示意　6284</view>
       <view class="code">{{code}}</view>
@@ -22,14 +22,14 @@
       <button class="primary" bindtap="authorize">确认下载</button>
       <button class="link" bindtap="cancel">取消</button>
     </view>
-    <view wx:elif="{{stage === 'ready'}}" class="step">
+    <view wx:elif="{{stage === 'ready'}}" class="step {{leaving ? 'leaving' : 'entering'}}">
       <image src="/assets/MonitorCheck.png"/>
       <view class="headline">当前电脑已获授权</view>
       <view class="paragraph">5 分钟内可模拟领取一次。不会实际下载文件。</view>
       <button class="primary" bindtap="take">模拟电脑领取</button>
       <button class="link" bindtap="cancel">撤销授权</button>
     </view>
-    <view wx:else class="step">
+    <view wx:else class="step {{leaving ? 'leaving' : 'entering'}}">
       <image src="/assets/CircleCheck.png"/>
       <view class="headline">领取演示完成</view>
       <view class="paragraph">本次授权已使用。重新扫码可再次领取。</view>

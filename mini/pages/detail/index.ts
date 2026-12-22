@@ -1,11 +1,11 @@
-import { getCard, display } from '../../catalog'
+import { cards, display } from '../../catalog'
 import { demo } from '../../demo'
 
 Page({
   data: { card: null as ReturnType<typeof display> | null, owned: false },
   onLoad({id}) {
-    if (!id) return
-    this.setData({card: display(getCard(id))})
+    const card = cards.find(item => item.id === id)
+    this.setData({card: card ? display(card) : null})
   },
   onShow() {
     const card = this.data.card

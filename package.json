@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "test:unit": "vitest run --exclude \"**/*.spec.ts\"",
+    "test:unit": "vitest run --dir tests --exclude \"**/*.spec.ts\"",
     "typecheck": "tsc -p mini",
     "test": "npm run typecheck && npm run test:unit"
   },
