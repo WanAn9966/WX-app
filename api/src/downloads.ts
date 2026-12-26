@@ -18,14 +18,14 @@ export function downloads(db:PGlite,now=Date.now){
     return {id,code,expires}
   }
 
-  // null is reserved for the authenticated owner route. No client-supplied buyer IDs.
-  async function confirm(id:string,code:string,version:string,buyer:string|null){
+  // The owner selects a version. Buyers must reference their own exact order.
+  async function confirm(id:string,code:string,reference:string,buyer:string|null){
     const result=await db.query(
       `UPDATE downloads d SET state='ready', version_id=v.id, order_id=o.id, expires=$5+300000::bigint
        FROM versions v LEFT JOIN orders o ON o.version_id=v.id AND o.buyer=$4 AND o.state IN ('paid','refunding')
        WHERE d.id=$1 AND d.code=$2 AND d.state='waiting' AND d.expires>$5
-       AND v.id=$3 AND v.state IN ('preview','offline') AND v.file IS NOT NULL
-       AND ($4::text IS NULL OR o.id IS NOT NULL) RETURNING d.id`,[id,code,version,buyer,now()])
+       AND v.state IN ('preview','offline') AND v.file IS NOT NULL
+       AND (($4::text IS NULL AND v.id=$3) OR o.id=$3) RETURNING d.id`,[id,code,reference,buyer,now()])
     if(!result.rows.length)throw denied()
     return {ok:true}
   }

@@ -17,5 +17,6 @@
     <view class="muted">模拟购买后，资料会出现在这里</view>
     <button class="primary" bindtap="shop">逛逛商店</button>
   </view>
+  <button wx:if="{{devtools}}" class="secondary" bindtap="buyer">连接本机买家演示</button>
   <view class="footnote">订单仅在本次演示中保存</view>
 </view>

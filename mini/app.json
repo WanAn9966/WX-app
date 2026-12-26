@@ -4,7 +4,8 @@
     "pages/detail/index",
     "pages/library/index",
     "pages/orders/index",
-    "pages/confirm/index"
+    "pages/confirm/index",
+    "pages/buyer/index"
   ],
   "window": {
     "navigationBarTitleText": "知栈",

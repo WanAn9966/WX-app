@@ -11,7 +11,7 @@ const password='test'
 let app:Awaited<ReturnType<typeof createApp>>
 beforeAll(async()=>{
   await seed(root)
-  app=await createApp({root,password,identify:async req=>req.headers.authorization==='Bearer test-token'?'alice':undefined})
+  app=await createApp({root,password,identify:async req=>req.headers.authorization==='Bearer test-token'?'alice':req.headers.authorization==='Bearer bob-token'?'bob':undefined})
 },30000)
 afterAll(async()=>{
   await app?.close()
@@ -43,4 +43,25 @@ it('店主只读查单，区分停发、退款、复核和本单传输',async()=
   expect(JSON.stringify(rows)).not.toMatch(/secret|transaction|alice/)
   expect((await app.inject({method:'POST',url:'/owner/orders/DEMO-104/paid',headers})).statusCode).toBe(404)
   expect((await app.inject({url:'/me/orders',headers})).statusCode).toBe(403)
+})
+
+it('买家只能授权本人有效订单，传输归属正确且无法重复领取',async()=>{
+  const opened=await app.inject({method:'POST',url:'/sessions'})
+  const {id,code}=opened.json()
+  const cookie=String(opened.headers['set-cookie']).split(';')[0]
+  const url='/me/downloads/'+id+'/confirm'
+  const confirm=(token:string,order:string,pin=code)=>app.inject({method:'POST',url,
+    headers:{authorization:'Bearer '+token},payload:{order,code:pin,buyer:'alice',version:'a'}})
+  expect((await confirm('none','DEMO-101')).statusCode).toBe(403)
+  for(const order of ['DEMO-101','DEMO-102','DEMO-103'])
+    expect((await confirm('bob-token',order)).statusCode).toBe(403)
+  expect((await confirm('test-token','DEMO-102')).statusCode).toBe(403)
+  expect((await confirm('test-token','DEMO-101','bad')).statusCode).toBe(403)
+  expect((await confirm('test-token','DEMO-101')).statusCode).toBe(200)
+  const take=()=>app.inject({method:'POST',url:'/sessions/'+id+'/file',headers:{cookie}})
+  const result=await take()
+  expect(result.rawPayload.subarray(0,2).toString()).toBe('PK')
+  expect((await take()).statusCode).toBe(403)
+  const rows=await app.inject({url:'/me/orders',headers:{authorization:'Bearer test-token'}})
+  expect(rows.json()[0].downloads).toHaveLength(2)
 })

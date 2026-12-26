@@ -1,0 +1,35 @@
+<view class="page">
+  <view class="headline">本机买家演示</view>
+  <view class="muted">仅使用临时订单，不涉及真实付款</view>
+  <form wx:if="{{!connected}}" bindsubmit="connect">
+    <view class="panel">
+      <view class="title">连接演示工作台</view>
+      <input name="key" password placeholder="粘贴买家连接码" />
+      <button class="primary" form-type="submit" disabled="{{busy}}">读取我的订单</button>
+    </view>
+  </form>
+  <form wx:elif="{{chosen}}" bindsubmit="authorize">
+    <view class="panel">
+      <view class="title">{{chosen.title}} · v{{chosen.version}}</view>
+      <view class="paragraph">{{chosen.filename}}</view>
+      <button class="secondary" bindtap="scan" disabled="{{busy}}">扫描电脑二维码</button>
+      <input name="session" value="{{session}}" placeholder="也可粘贴请求编号" />
+      <input name="code" maxlength="4" placeholder="电脑上的四位校验码" />
+      <button class="primary" form-type="submit" disabled="{{busy}}">允许此电脑下载一次</button>
+      <button class="link" bindtap="cancel" disabled="{{busy}}">返回订单</button>
+    </view>
+  </form>
+  <block wx:else>
+    <view class="row spread">
+      <button class="link" bindtap="load" disabled="{{busy}}">刷新订单</button>
+      <button class="link" bindtap="disconnect" disabled="{{busy}}">切换买家</button>
+    </view>
+    <view wx:for="{{rows}}" wx:key="id" class="panel">
+      <view class="title">{{item.title}} · v{{item.version}}</view>
+      <view class="paragraph">{{item.id}} · {{labels[item.state]}}</view>
+      <button wx:if="{{item.readable}}" class="primary" data-id="{{item.id}}" bindtap="choose">电脑下载</button>
+    </view>
+    <view wx:if="{{!rows.length && !busy}}" class="empty">暂无订单</view>
+  </block>
+  <view wx:if="{{message}}" class="paragraph entering">{{message}}</view>
+</view>
