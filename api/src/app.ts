@@ -1,3 +1,4 @@
+import {registerDownloads} from './downloads'
 import Fastify from 'fastify'
 import fastifyStatic from '@fastify/static'
 import { PGlite } from '@electric-sql/pglite'
@@ -14,6 +15,8 @@ export async function createApp({root,password,web=false}:{root:string;password:
   const db = await PGlite.create(join(root,'db'))
   await db.exec(await readFile(resolve('api/db/001_catalog.sql'),'utf8'))
   await db.exec(await readFile(resolve('api/db/002_orders.sql'),'utf8'))
+  await db.exec(await readFile(resolve('api/db/003_sessions.sql'),'utf8'))
+  await db.exec("UPDATE downloads SET state='interrupted' WHERE state='sending'")
   const items = catalog(db,dir)
   const app = Fastify({bodyLimit:65536})
   app.addHook('onClose',async()=>db.close())
@@ -24,6 +27,7 @@ export async function createApp({root,password,web=false}:{root:string;password:
     return reply.code(500).send({message:'本机服务出现异常，请查看终端'})
   })
   identity(app,password)
+  registerDownloads(app,db,items)
   app.get('/catalog',()=>items.visible())
   app.get('/owner/items',()=>items.list())
   app.post<{Body:Parameters<typeof items.create>[0]}>('/owner/drafts',async (req,reply)=>{

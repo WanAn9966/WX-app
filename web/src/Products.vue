@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,onMounted,ref} from 'vue'
 import {ArrowLeft,ArrowRight,BookOpen,Check,ChevronRight,CloudUpload,FileArchive,FileText,Layers,LogOut,Monitor,Plus,Search,ShieldCheck,X} from 'lucide-vue-next'
+import Authorize from './Authorize.vue'
 import type {Version} from '../../api/src/catalog'
 
 const labels = {draft:'草稿',preview:'展示中',offline:'已下架',blocked:'已停发'}
@@ -216,6 +217,7 @@ async function action(type:string){
               <b>{{current.file.filename}}</b>　{{size(current.file.bytes)}}
               <small>SHA-256　{{current.file.sha256}}</small>
               <a v-if="current.state!=='blocked'" :href="'/owner/'+id+'/file'" download>下载已保存的原件</a>
+              <Authorize v-if="locked && current.state!=='blocked'" :key="id" :version="id" :name="current.file.filename"/>
               <details v-if="locked"><summary>恢复相同内容的备份</summary>
                 <input type="file" aria-label="选择备份" ref="fileInput" accept=".pdf,.zip" @change="choose">
                 <button class="secondary" :disabled="!selected" @click="run(()=>action('restore'))">核对并恢复</button>

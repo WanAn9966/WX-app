@@ -24,6 +24,9 @@ async function login() {
 }
 beforeAll(async () => {
   app = await createApp(config)
+  app.addHook('preHandler',async(req,reply)=>{
+    if(req.headers['x-test-abort'])reply.raw.destroy()
+  })
   await login()
 }, 30000)
 afterAll(async () => {
@@ -139,6 +142,29 @@ it('替换失败后重新打开草稿不能把新说明与旧原件一起展示'
   expect((await read(id)).rawPayload).toEqual(replacement)
 })
 
+it('开始取件时连接断开，传输记录标为中断',async()=>{
+  await login()
+  const version=await draft()
+  const zipBytes=zip('abort')
+  await upload(version,zipBytes)
+  await post('/owner/'+version+'/preview')
+  const opened=await app.inject({method:'POST',url:'/sessions'})
+  const {id,code}=opened.json()
+  const device=String(opened.headers['set-cookie']).split(';')[0]
+  expect((await post('/owner/downloads/'+id+'/confirm',{version,code})).statusCode).toBe(200)
+  const address=await app.listen({host:'127.0.0.1',port:0})
+  await expect(fetch(address+'/sessions/'+id+'/file',{method:'POST',headers:{cookie:device,'x-test-abort':'1'}})).rejects.toThrow()
+  await expect.poll(async()=>{
+    const records=await app.inject({url:'/owner/downloads',headers:{cookie}})
+    return records.json()[0]?.state
+  }).toBe('interrupted')
+  const retry=await app.inject({method:'POST',url:'/sessions',headers:{cookie:device}})
+  const next=retry.json()
+  await post('/owner/downloads/'+next.id+'/confirm',{version,code:next.code})
+  const result=await app.inject({method:'POST',url:'/sessions/'+next.id+'/file',headers:{cookie:device}})
+  expect(result.rawPayload).toEqual(zipBytes)
+})
+
 it('存储重启后可打开原文件，损坏时阻止展示，恢复仅接受相同内容，旧会话失效',async()=>{
   const id = await draft()
   const bytes = zip('saved')
@@ -157,3 +183,27 @@ it('存储重启后可打开原文件，损坏时阻止展示，恢复仅接受�
   await post('/logout')
   expect((await read(id)).statusCode).toBe(403)
 },30000)
+
+it('扫码取件必须店主授权，其他浏览器不能领取，原浏览器只接收一次 PDF 和 ZIP',async()=>{
+  await login()
+  const pdf=await PDFDocument.create()
+  pdf.addPage()
+  for(const [name,bytes] of [['讲义.pdf',Buffer.from(await pdf.save())],['源码.zip',zip('code')]] as const){
+    const version=await draft()
+    await upload(version,bytes,name)
+    await post('/owner/'+version+'/preview')
+    const opened=await app.inject({method:'POST',url:'/sessions'})
+    const {id,code}=opened.json()
+    const device=String(opened.headers['set-cookie']).split(';')[0]
+    const url='/owner/downloads/'+id+'/confirm'
+    expect((await app.inject({method:'POST',url,payload:{version,code}})).statusCode).toBe(403)
+    expect((await post(url,{version,code})).statusCode).toBe(200)
+    const get=(cookie:string)=>app.inject({method:'POST',url:'/sessions/'+id+'/file',headers:{cookie}})
+    expect((await get('pickup='+'a'.repeat(64))).statusCode).toBe(403)
+    const res=await get(device)
+    expect(res.rawPayload).toEqual(bytes)
+    expect((await get(device)).statusCode).toBe(403)
+    const records=await app.inject({url:'/owner/downloads',headers:{cookie}})
+    expect(records.json()[0]).toMatchObject({version_id:version,state:'finished'})
+  }
+})
