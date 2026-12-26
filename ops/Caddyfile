@@ -1,0 +1,35 @@
+{$STUDY_PUBLIC_ORIGIN} {
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Robots-Tag noindex
+		Content-Security-Policy "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+	}
+
+	@entry {
+		method GET HEAD
+		path / /index.html
+	}
+	@read {
+		method GET HEAD
+		path_regexp read ^/(catalog|me/orders|sessions/[a-f0-9]{32}|assets/pickup-[A-Za-z0-9_-]+\.(js|css))$
+	}
+	@write {
+		method POST
+		path_regexp write ^/(wechat/login|me/orders(/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/(sync|cancel))?|me/downloads/[a-f0-9]{32}/confirm|sessions(/[a-f0-9]{32}/(file|cancel))?)$
+	}
+
+	handle @entry {
+		rewrite * /?pickup
+		reverse_proxy store:3217
+	}
+	handle @read {
+		reverse_proxy store:3217
+	}
+	handle @write {
+		reverse_proxy store:3217
+	}
+	handle {
+		respond 404
+	}
+}

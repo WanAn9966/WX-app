@@ -1,0 +1,24 @@
+<view class="page">
+  <view class="row spread">
+    <view class="headline">我的资料</view>
+    <button class="link" bindtap="orders">全部订单</button>
+  </view>
+  <view wx:if="{{error}}" class="error">{{error}}</view>
+  <view wx:if="{{busy}}" class="empty">正在读取订单</view>
+  <block wx:else>
+    <view wx:if="{{pending}}" class="panel">有订单正在确认，请勿重复支付</view>
+    <button class="product row" wx:for="{{items}}" wx:key="id" data-id="{{item.id}}" bindtap="download">
+      <view class="grow">
+        <view class="title">{{item.title}}</view>
+        <view class="muted">v{{item.version}} · {{item.filename}}</view>
+        <view class="link">电脑下载</view>
+      </view>
+      <image class="mark" src="/assets/MonitorCheck.png"/>
+    </button>
+    <view wx:if="{{!(items.length || error)}}" class="empty">
+      <image src="/assets/BookMarked-on.png"/><view class="title">暂无可下载的资料</view>
+      <button class="primary" bindtap="shop">逛逛商店</button>
+    </view>
+    <button class="link space" bindtap="onShow">刷新订单</button>
+  </block>
+</view>

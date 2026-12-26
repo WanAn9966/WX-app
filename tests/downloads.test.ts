@@ -8,7 +8,7 @@ let now=100
 const sessions=downloads(db,()=>now)
 const create=()=>sessions.create('original')
 beforeAll(async()=>{
-  for(const file of ['001_catalog','002_orders','003_sessions'])
+  for(const file of ['001_catalog','002_orders','003_sessions','004_release'])
     await db.exec(await readFile('api/db/'+file+'.sql','utf8'))
   await db.exec(`INSERT INTO versions(id,product,meta,file,state)
     VALUES ('v1','p','{}','{"filename":"demo.pdf","bytes":40}','preview');
@@ -16,6 +16,46 @@ beforeAll(async()=>{
     VALUES ('o','alice','p','v1',990,'个人使用','android','paid','test')`)
 },30000)
 afterAll(()=>db.close())
+
+it('同一浏览器在公网与本机的请求互相隔离，店主不能授权公网取件',async()=>{
+  const web=downloads(db,()=>now,'public')
+  const key='a'.repeat(64)
+  const a=await web.create(key)
+  await expect(sessions.confirm(a.id,a.code,'v1',null)).rejects.toThrow()
+  await expect(web.confirm(a.id,a.code,'v1',null)).rejects.toThrow()
+  const b=await sessions.create(key)
+  await expect(web.confirm(b.id,b.code,'o','alice')).rejects.toThrow()
+  await web.confirm(a.id,a.code,'o','alice')
+  await sessions.confirm(b.id,b.code,'v1',null)
+  for(const [wrong,id] of [[sessions,a.id],[web,b.id]] as const){
+    await expect(wrong.status(id,key)).rejects.toThrow()
+    await expect(wrong.cancel(id,key)).rejects.toThrow()
+    await expect(wrong.claim(id,key)).rejects.toThrow()
+  }
+  expect(await web.claim(a.id,key)).toBe('v1')
+  expect(await sessions.claim(b.id,key)).toBe('v1')
+  await expect(sessions.start(a.id)).rejects.toThrow()
+  await expect(web.start(b.id)).rejects.toThrow()
+  await web.start(a.id)
+  await sessions.start(b.id)
+})
+
+it('原件待修复时校验、领取和开始传输均被阻止',async()=>{
+  const s=await create()
+  const pending=(value:boolean)=>db.query('UPDATE orders SET file_pending=$1 WHERE id=$2',[value,'o'])
+  try{
+    await pending(true)
+    await expect(sessions.confirm(s.id,s.code,'o','alice')).rejects.toThrow()
+    await pending(false)
+    await sessions.confirm(s.id,s.code,'o','alice')
+    await pending(true)
+    await expect(sessions.claim(s.id,'original')).rejects.toThrow()
+    await pending(false)
+    await sessions.claim(s.id,'original')
+    await pending(true)
+    await expect(sessions.start(s.id)).rejects.toThrow()
+  }finally{await pending(false)}
+})
 
 it('错误校验码、未购账号和其他浏览器均无权领取，并发仅成功一次',async()=>{
   const s=await create()

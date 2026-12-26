@@ -1,3 +1,4 @@
+import {configuredRelease} from './release'
 import {configuredMirror} from './cos'
 import { randomBytes } from 'node:crypto'
 import { writeFile } from 'node:fs/promises'
@@ -9,7 +10,7 @@ async function start() {
   const root=dataRoot()
   const container=process.argv.includes('--container')
   if(container)await writeFile('/tmp/store-password',password+'\n',{mode:0o600})
-  const app = await createApp({root,password,web:true,mirror:configuredMirror(process.env),postgres:process.env.STUDY_POSTGRES_URL})
+  const app = await createApp({root,password,web:true,release:configuredRelease(process.env),mirror:configuredMirror(process.env),postgres:process.env.STUDY_POSTGRES_URL})
   try{
     const url=await app.listen({host:container?'0.0.0.0':'127.0.0.1',port:3217})
     if(container)console.log('知栈工作台已启动')

@@ -1,0 +1,33 @@
+<view class="page">
+  <view class="empty" wx:if="{{done}}">
+    <image src="/assets/CircleCheck.png"/>
+    <view class="headline">已授权这台电脑</view>
+    <view class="paragraph">请在 5 分钟内回到原浏览器开始下载</view>
+    <button class="secondary" bindtap="back">返回已购</button>
+  </view>
+  <block wx:elif="{{order}}">
+    <view class="headline">{{order.title}}</view>
+    <view class="muted">v{{order.version}} · {{order.filename}}</view>
+    <form wx:if="{{session}}" bindsubmit="authorize" class="entering">
+      <view class="panel">
+        <view class="title">核对本次下载</view>
+        <view class="paragraph">只为你正在使用的电脑授权。输入同一屏幕上显示的四位校验码。</view>
+        <input class="pin" name="code" maxlength="4" placeholder="四位校验码"/>
+      </view>
+      <button class="primary" form-type="submit" disabled="{{busy}}">允许下载一次</button>
+      <button class="link" bindtap="cancel" disabled="{{busy}}">取消</button>
+    </form>
+    <view wx:else class="entering">
+      <view class="panel">
+        <view class="title">1　用电脑打开下载页</view>
+        <text class="copy" user-select>{{pickup}}</text>
+        <button class="secondary space" bindtap="copy">复制下载页网址</button>
+      </view>
+      <view class="title">2　扫描电脑上的二维码</view>
+      <view class="paragraph">请在二维码过期前扫码，仅授权自己的电脑</view>
+      <button class="primary" bindtap="scan" disabled="{{busy}}"><image class="icon" src="/assets/ScanLine.png"/>扫一扫</button>
+    </view>
+  </block>
+  <view wx:else class="empty">{{error?'无法发起下载':'正在核对订单'}}<button class="link" bindtap="back">返回已购</button></view>
+  <view class="error" wx:if="{{error}}">{{error}}</view>
+</view>

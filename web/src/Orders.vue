@@ -3,8 +3,8 @@ import {ref,computed} from 'vue'
 import {ArrowLeft,RefreshCw,ReceiptText,ChevronDown} from 'lucide-vue-next'
 import type {OrderRow} from '../../api/src/channel'
 
-const props=defineProps<{rows:OrderRow[];busy:boolean}>()
-defineEmits(['back','refresh'])
+const props=defineProps<{rows:OrderRow[];busy:boolean;configured:boolean}>()
+defineEmits<{back:[];refresh:[];sync:[order:string]}>()
 const states={review:'待复核',support:'停发待售后',pending:'待支付',closing:'关单中',closed:'已关闭',paid:'已支付',refunding:'退款中',refunded:'已退款'}
 const events={paid:'支付确认',closed:'订单关闭',refunding:'申请退款',refunded:'退款到账',refund_failed:'退款失败'}
 const transfers={sending:'传输中',interrupted:'传输中断',finished:'传输完成'}
@@ -19,7 +19,7 @@ const time=(s:string)=>new Date(s).toLocaleString('zh-CN',{hour12:false})
 <template>
   <section>
     <button class="plain" :disabled="busy" @click="$emit('back')"><ArrowLeft/>返回资料</button>
-    <div class="titlebar"><div><h1>订单管理</h1><p>仅查看本机记录，未连接微信支付</p></div>
+    <div class="titlebar"><div><h1>订单管理</h1><p>{{configured?'通过微信查单核实付款和退款':'仅查看本机记录，未连接微信支付'}}</p></div>
       <button class="secondary" :disabled="busy" @click="$emit('refresh')"><RefreshCw/>刷新</button>
     </div>
     <div class="card">
@@ -44,8 +44,10 @@ const time=(s:string)=>new Date(s).toLocaleString('zh-CN',{hour12:false})
           </summary>
           <div class="info">
             <div><b>购买授权</b><p>{{r.readable?'允许下载':'不可下载'}} · {{r.license}}</p>
-              <p>{{r.platform==='ios'?'iOS':'Android'}}</p></div>
-            <div><b>支付与退款</b><p v-if="!r.events.length">暂无记录</p>
+              <p>{{r.platform==='ios'?'iOS':'Android'}}</p>
+              <p v-if="r.reason">{{r.reason}}</p></div>
+            <div><b>支付与退款</b>
+              <button class="secondary" v-if="configured" :disabled="busy" @click="$emit('sync',r.id)">{{r.deliveryPending?'查单并重试发货确认':'核对微信订单'}}</button><p v-if="!r.events.length">暂无记录</p>
               <p v-for="(e,i) in r.events" :key="i">{{events[e.kind]}} · {{time(e.at)}}</p></div>
             <div><b>原件下载</b><p v-if="!r.downloads.length">暂无记录</p>
               <p v-for="(d,i) in r.downloads" :key="i">{{transfers[d.state]}} · {{time(d.at)}}</p></div>

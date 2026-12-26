@@ -1,0 +1,27 @@
+<view class="page">
+  <view class="headline">学习资料</view>
+  <view class="search row">
+    <image class="icon" src="/assets/Search.png"/>
+    <input placeholder="搜索项目、题库或技术栈" class="grow" value="{{query}}" bindinput="search" confirm-type="search"/>
+    <button wx:if="{{query}}" class="link" bindtap="clear">清空</button>
+  </view>
+  <view class="tabs row spread">
+    <button wx:for="{{tabs}}" wx:key="id" data-id="{{item.id}}" bindtap="tab" class="{{kind===item.id?'active':''}}">{{item.name}}</button>
+  </view>
+  <view class="empty" wx:if="{{error}}">{{error}}<button class="secondary" bindtap="onShow">重试</button></view>
+  <view class="empty" wx:elif="{{loading}}">正在获取资料</view>
+  <view wx:else class="{{leaving?'leaving':'entering'}}">
+    <button wx:for="{{items}}" wx:key="id" class="row product" data-id="{{item.id}}" bindtap="open">
+      <view class="cover {{item.kind}}"><image src="/assets/{{item.icon}}.png"/><text>{{item.format}}</text></view>
+      <view class="grow">
+        <view class="title">{{item.title}}</view>
+        <view class="muted">{{item.keywords}}</view>
+        <view class="row spread"><text class="price">¥{{item.price}}</text><text class="muted">v{{item.version}}</text></view>
+      </view>
+    </button>
+    <view wx:if="{{!items.length}}" class="empty">
+      <block wx:if="{{query || kind!=='all'}}">没有找到相关资料<button class="secondary" bindtap="clear">清除筛选</button></block>
+      <block wx:else>暂无上架资料</block>
+    </view>
+  </view>
+</view>

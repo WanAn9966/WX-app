@@ -19,7 +19,7 @@ export async function openStore(root:string,postgres?:string,load?:(tx:Queries)=
     const names=await readdir(root)
     if(postgres!==undefined?names.includes('db'):names.includes('.postgres-id'))throw new Error('资料目录与数据库类型不匹配，请使用新目录恢复备份')
     async function migrate(conn:Pick<Database,'exec'>){
-      for(const name of ['001_catalog','002_orders','003_sessions'])
+      for(const name of ['001_catalog','002_orders','003_sessions','004_release'])
         await conn.exec(await readFile('api/db/'+name+'.sql','utf8'))
       await conn.exec("UPDATE downloads SET state='interrupted' WHERE state='sending'")
     }

@@ -4,7 +4,7 @@ import {join} from 'node:path'
 import {openStore} from './database'
 import {verify,type Original} from './storage'
 
-const tables=['versions','orders','order_events','downloads'] as const
+const tables=['versions','orders','order_events','downloads','shop_binding'] as const
 const digest=(data:string)=>createHash('sha256').update(data).digest('hex')
 
 async function originals(from:string,to:string,versions:{file:Original|null}[]){
@@ -25,7 +25,7 @@ export async function backup(root:string,target:string,postgres?:string){
   const {db,close}=await openStore(root,postgres)
   try{
     await mkdir(target,{mode:0o700})
-    const snapshot:Record<string,unknown>={format:1}
+    const snapshot:Record<string,unknown>={format:2}
     for(const name of tables){
       const source=name==='downloads'?
         "SELECT id,'' AS browser,'' AS code,0 AS expires,version_id,order_id,state,requested,started FROM downloads WHERE requested IS NOT NULL":
@@ -43,7 +43,8 @@ export async function restore(source:string,target:string,postgres?:string){
   const data=await readFile(join(source,'snapshot.json'),'utf8')
   if(digest(data)!==await readFile(join(source,'snapshot.sha256'),'utf8'))throw new Error('备份校验失败')
   const snapshot=JSON.parse(data)
-  if(snapshot.format!==1||tables.some(t=>!Array.isArray(snapshot[t])))throw new Error('备份格式错误')
+  if(snapshot.format===1)snapshot.shop_binding=[]
+  if(![1,2].includes(snapshot.format)||tables.some(t=>!Array.isArray(snapshot[t])))throw new Error('备份格式错误')
   await mkdir(target,{mode:0o700})
   let store:Awaited<ReturnType<typeof openStore>>|undefined
   try{

@@ -4,6 +4,9 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createApp} from '../api/src/app'
 import {readFile} from 'node:fs/promises'
+import {zipSync} from 'fflate'
+import type {Release} from '../api/src/release'
+import jsQR from 'jsqr'
 import {seed} from './order-sample'
 
 test('店主按商品、订单号和状态查售后与传输记录',async({page,browser})=>{
@@ -60,6 +63,103 @@ test('店主按商品、订单号和状态查售后与传输记录',async({page,
     await other.close()
     await device.close()
   }finally{
+    await app.close()
+    await rm(root,{recursive:true,force:true})
+  }
+})
+
+test('公网根路径只展示独立取件页，隔离后台和未发布资料',async({page})=>{
+  const root=await mkdtemp(join(tmpdir(),'study-public-'))
+  const origin='https://shop.example.com'
+  const password='local-test'
+  const approvals:Release['approvals']=[]
+  const release:Release={
+    origin,appid:'wx1111111111111111',mode:'1',sales:false,approvals,
+    exchange:async code=>({buyer:code,sessionKey:'test'}),
+    gateway:{
+      goodsId:()=> 'test-goods',
+      sign:async()=>({signData:'test'}),
+      lookup:async order=>({kind:'paid',id:'test-event',orderId:order.id,transaction:'test-transaction',
+        product:order.product,buyer:order.buyer,price:order.price,platform:order.platform})
+    }
+  }
+  const app=await createApp({root,password,web:true,release})
+  try{
+    const local=await app.listen({host:'127.0.0.1',port:0})
+    expect((await page.request.post(local+'/login',{data:{password}})).ok()).toBe(true)
+    const data={title:'本机草稿',kind:'project',version:'1.0',priceFen:990,tags:[],approved:true,
+      audience:'学习者',license:'个人学习',description:'说明',contents:'示例文本',environment:'解压软件',preview:'公开样例',contact:'店主'}
+    const draft=await page.request.post(local+'/owner/drafts',{data})
+    const versionId=(await draft.json()).id
+    const item=local+'/owner/'+versionId
+    const bytes=Buffer.from(zipSync({'sample.txt':Buffer.from('test')}))
+    const upload=await page.request.put(item+'/file?name=demo.zip',{data:bytes,headers:{'content-type':'application/octet-stream'}})
+    expect(upload.ok()).toBe(true)
+    expect((await page.request.post(item+'/preview')).ok()).toBe(true)
+    expect(await (await page.request.get(local+'/catalog')).json()).toMatchObject([{title:data.title}])
+
+    const assets:string[]=[]
+    await page.route('**/*',async route=>{
+      const request=route.request(),url=new URL(request.url())
+      if(url.origin!==origin)return route.abort()
+      const headers={...await request.allHeaders(),host:url.host,'x-forwarded-proto':'https',origin}
+      const res=await app.inject({url:url.pathname+url.search,method:request.method() as 'GET'|'POST',headers})
+      if(url.pathname.startsWith('/assets/')&&res.statusCode===200)assets.push(url.pathname)
+      await route.fulfill({status:res.statusCode,body:res.rawPayload,
+        headers:Object.fromEntries(Object.entries(res.headers).map(([k,v])=>[k,String(v)]))})
+    })
+    await page.goto(origin+'/')
+    await expect(page.getByAltText('下载二维码')).toBeVisible()
+    await expect(page.locator('body')).not.toContainText(/进入工作台|店主后台|本机测试|本机草稿/)
+    expect(assets.some(path=>path.endsWith('.js'))).toBe(true)
+    expect(assets.some(path=>path.endsWith('.css'))).toBe(true)
+    expect(await page.context().cookies(origin+'/sessions')).toMatchObject([
+      {name:'pickup',httpOnly:true,secure:true,sameSite:'Strict',path:'/sessions'}
+    ])
+    expect(await page.evaluate(async()=> (await fetch('/owner/items')).status)).toBe(403)
+    expect(await page.evaluate(async()=> (await fetch('/catalog')).json())).toEqual([])
+    expect((await page.request.get(local+'/owner/items')).ok()).toBe(true)
+    approvals.push({versionId,kind:'project',priceFen:990,platforms:[],reference:'display-only'})
+    const owner=await page.context().newPage()
+    owner.on('dialog',dialog=>dialog.accept())
+    await owner.goto(local)
+    await owner.getByRole('button',{name:/本机草稿/}).click({timeout:5000})
+    await owner.getByRole('button',{name:'发布到小程序'}).click({timeout:4000})
+    await expect(owner.getByText('小程序已展示',{exact:true}).first()).toBeVisible()
+    await expect.poll(()=>page.evaluate(async()=> (await fetch('/catalog')).json())).toMatchObject([{versionId,purchasable:false}])
+    await owner.close()
+    await expect(page.locator('summary')).toHaveCount(0)
+    const pixels=await page.getByAltText('下载二维码').evaluate((img:HTMLImageElement)=>{
+      const canvas=document.createElement('canvas')
+      canvas.width=canvas.height=210
+      const ctx=canvas.getContext('2d')!
+      ctx.drawImage(img,0,0,210,210)
+      return Array.from(ctx.getImageData(0,0,210,210).data)
+    })
+    const qr=jsQR(new Uint8ClampedArray(pixels),210,210)
+    expect(qr?.data).toMatch(/^zhizhan:[0-9a-f]{32}$/)
+    const session=qr!.data.slice('zhizhan:'.length)
+    const code=await page.locator('.digits').innerText()
+    approvals[0].platforms.push('android')
+    release.sales=true
+    const headers={host:'shop.example.com','x-forwarded-proto':'https',origin}
+    const [itemInfo]=(await app.inject({url:'/catalog?platform=android',headers})).json()
+    expect(itemInfo.purchasable).toBe(true)
+    const token=(await app.inject({method:'POST',url:'/wechat/login',headers,payload:{code:'buyer'}})).json().token
+    const post=(url:string,payload:object)=>app.inject({url,method:'POST',headers:{...headers,authorization:'Bearer '+token},payload})
+    const order=(await post('/me/orders',{product:itemInfo.id,versionId,price:990,platform:'android'})).json().id
+    expect((await post('/me/orders/'+order+'/sync',{})).statusCode).toBe(200)
+    expect((await post('/me/downloads/'+session+'/confirm',{order,code})).statusCode).toBe(200)
+    const take=page.getByRole('button',{name:'下载原件'})
+    await expect(take).toBeVisible()
+    const download=page.waitForEvent('download')
+    await take.click()
+    const result=await download
+    expect(result.suggestedFilename()).toBe('demo.zip')
+    expect(await readFile(await result.path())).toEqual(bytes)
+    expect(await page.evaluate(async id=>(await fetch('/sessions/'+id+'/file',{method:'POST'})).status,session)).toBe(403)
+  }finally{
+    await page.unrouteAll({behavior:'wait'})
     await app.close()
     await rm(root,{recursive:true,force:true})
   }

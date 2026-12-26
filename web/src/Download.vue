@@ -3,6 +3,7 @@ import {computed,onMounted,onUnmounted,ref} from 'vue'
 import {Layers,RefreshCw,Download,ShieldCheck} from 'lucide-vue-next'
 import QRCode from 'qrcode'
 
+defineProps<{external?:boolean}>()
 const id=ref(''),code=ref(''),qr=ref(''),filename=ref(''),message=ref('')
 const state=ref('loading'), now=ref(Date.now()),expiry=ref(0)
 const left=computed(()=>Math.max(0,Math.ceil((expiry.value-now.value)/1000)))
@@ -42,7 +43,7 @@ async function refresh(){
     qr.value=await QRCode.toDataURL('zhizhan:'+id.value,{width:420,margin:3,color:{dark:'#10224a'}})
     state.value='waiting'
     timer=window.setInterval(tick,1000)
-  }catch{stop('无法生成二维码，请检查本机服务')}
+  }catch{stop('无法生成二维码，请检查网络后重试')}
 }
 async function cancel(){
   stop('本次取件已取消')
@@ -69,18 +70,19 @@ onMounted(refresh)
 onUnmounted(()=>window.clearInterval(timer))
 </script>
 <template>
-  <header><div class="wrap head"><div class="brand"><i><Layers/></i>知栈</div><span class="divider"></span>下载中心<span class="local">本机测试</span></div></header>
+  <header><div class="wrap head"><div class="brand"><i><Layers/></i>知栈</div><span class="divider"></span>下载中心<span v-if="!external" class="local">本机测试</span></div></header>
   <main class="wrap">
     <section class="card pickup">
       <Transition name="switch" mode="out-in">
         <div :key="state">
           <template v-if="state==='waiting'">
             <h1>扫码下载资料</h1>
-            <p>在店主后台打开版本详情，选择「授权电脑下载」</p>
+            <p v-if="external">在微信小程序「已购」中选择资料，点「电脑下载」后扫码。仅为自己的电脑授权。</p>
+            <p v-else>在店主后台打开版本详情，选择「授权电脑下载」</p>
             <img :src="qr" alt="下载二维码">
             <div>校验码　<b class="digits">{{code}}</b></div>
             <p>{{left}} 秒后失效</p>
-            <details><summary>无法扫码？查看请求编号</summary><p class="request">{{id}}</p></details>
+            <details v-if="!external"><summary>无法扫码？查看请求编号</summary><p class="request">{{id}}</p></details>
           </template>
           <template v-else-if="state==='ready'">
             <ShieldCheck class="approved"/><h1>已获得单次授权</h1><p>{{filename}}</p>

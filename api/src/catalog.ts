@@ -1,3 +1,4 @@
+import {approvalFor,type Release} from './release'
 import type {Mirror} from './cos'
 import type {Database} from './postgres'
 import { randomUUID } from 'node:crypto'
@@ -14,7 +15,7 @@ type Meta = Record<typeof fields[number],string> & {
   tags:string[]
 }
 export type Version = {
-  id:string; product:string; state:'draft'|'offline'|'blocked'|'preview'
+  id:string; product:string; published?:boolean|null; state:'draft'|'offline'|'blocked'|'preview'
   meta:Meta; file:Original|null; pending:boolean; reason:string|null; shown_at:Date|null
 }
 
@@ -36,7 +37,7 @@ function metadata(body:Meta): Meta {
   return {...text,priceFen:price(body.priceFen),kind:body.kind,tags:body.tags,approved:body.approved===true}
 }
 
-export function catalog(db:Database, dir:string,mirror?:Mirror) {
+export function catalog(db:Database, dir:string,mirror?:Mirror,release?:Release) {
   async function original(file:Original){
     try{return await verify(dir,file)}
     catch(error){
@@ -85,12 +86,17 @@ export function catalog(db:Database, dir:string,mirror?:Mirror) {
   }
 
   async function change(id:string, action:string, body: Meta & {reason?:string; replacing?:boolean}) {
-    if (action === 'publish') throw new Problem(403,'尚未获准正式销售，仅可本机预览')
+    if (action === 'publish'&&!release) throw new Problem(403,'尚未获准正式销售，仅可本机预览')
     return db.transaction(async tx => {
       const row = (await tx.query<Version>('SELECT * FROM versions WHERE id=$1 FOR UPDATE',[id])).rows[0]
       if (!row) throw new Problem(404,'资料不存在')
       const {meta,file,state,product} = row
-      if (action === 'edit' && state === 'draft') {
+      if(action==='publish'&&state==='preview'){
+        if(!approvalFor(release,id,meta.kind,meta.priceFen))throw new Problem(409,'该版本尚未登记审批信息或价格已变化')
+        if(!file||!meta.approved||row.pending)throw new Problem(409,'请核对授权和原件')
+        await original(file)
+        await tx.query('UPDATE versions SET published=true WHERE id=$1',[id])
+      }else if (action === 'edit' && state === 'draft') {
         const next = metadata(body)
         if (!next.title) throw new Problem(422,'请填写标题')
         await tx.query('UPDATE versions SET meta=$2,pending=pending OR $3 WHERE id=$1',[id,JSON.stringify(next),body.replacing===true])
@@ -118,9 +124,10 @@ export function catalog(db:Database, dir:string,mirror?:Mirror) {
       return {ok:true}
     })
   }
-  async function visible() {
+  async function visible(external=false) {
     const rows = (await db.query<Version>("SELECT * FROM versions WHERE state='preview' ORDER BY shown_at DESC")).rows
-    return rows.map(({meta,product,file,shown_at}) => {
+    return rows.filter(v=>!external||v.published&&approvalFor(release,v.id,v.meta.kind,v.meta.priceFen))
+      .map(({meta,id,product,file,shown_at}) => {
       const {approved,...info} = meta
       if (!file || !shown_at) throw new Error('预览版本缺少文件或日期')
       const visual = {
@@ -128,7 +135,7 @@ export function catalog(db:Database, dir:string,mirror?:Mirror) {
         interview:{icon:'BookOpen',tone:'orange'},
         other:{icon:'Database',tone:'navy'}
       }
-      return {...info,...visual[meta.kind],id:product,bytes:file.bytes,filename:file.filename,publishedAt:shown_at.toISOString()}
+      return {...info,...(external?{versionId:id}:{}),...visual[meta.kind],id:product,bytes:file.bytes,filename:file.filename,publishedAt:shown_at.toISOString()}
     })
   }
   return {create,change,upload,openOriginal,visible,

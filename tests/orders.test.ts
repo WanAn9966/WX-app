@@ -13,12 +13,12 @@ function event(order:Order) {
 }
 
 beforeAll(async()=>{
-  for (const name of ['001_catalog','002_orders']) {
+  for (const name of ['001_catalog','002_orders','003_sessions','004_release']) {
     await db.exec(await readFile('api/db/'+name+'.sql','utf8'))
   }
 },30000)
 beforeEach(async()=>{
-  await db.exec(`TRUNCATE versions,orders,order_events;
+  await db.exec(`TRUNCATE versions,orders,order_events,downloads;
     INSERT INTO versions(id,product,meta,state) VALUES
     ('v1','book','{"priceFen":990,"license":"学习使用","version":"1.0"}','preview')`)
 })
@@ -87,7 +87,10 @@ it('每五分钟查单，首次网络失败后下一次补发',async()=>{
   vi.useFakeTimers({toFake:['setInterval','clearInterval']})
   const lookup=vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(e)
   const errors=vi.fn()
-  const stop=startReconciliation(book,lookup,errors)
+  const stop=startReconciliation(async recent=>recent?[]:book.unsettled(),async order=>{
+    const event=await lookup(order)
+    if(event)await book.applyQuery(event)
+  },errors)
   try {
     await vi.advanceTimersByTimeAsync(299999)
     expect(lookup).not.toHaveBeenCalled()
@@ -129,4 +132,18 @@ it('换版不改变旧单，停发时到账进入待售后清单',async()=>{
   expect(await book.canRead('alice','v2')).toBe(false)
   await db.exec("UPDATE versions SET state='offline' WHERE id='v1'")
   expect(await book.canRead('alice','v1')).toBe(true)
+})
+
+it('买家离开收银台后每五秒查一次新单，结束服务时停止',async()=>{
+  const order=await buy()
+  vi.useFakeTimers({toFake:['setInterval','clearInterval']})
+  const sync=vi.fn(async()=>{})
+  const stop=startReconciliation(async recent=>recent?[order]:[],sync,vi.fn())
+  try{
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(sync).toHaveBeenCalledWith(order)
+    stop()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(sync).toHaveBeenCalledTimes(1)
+  }finally{stop();vi.useRealTimers()}
 })

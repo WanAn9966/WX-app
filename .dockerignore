@@ -8,6 +8,8 @@
 !api/db/*.sql
 !web/
 !web/index.html
+!web/portal.config.ts
+!web/portal.html
 !web/vite.config.ts
 !web/src/
 !web/src/*.vue

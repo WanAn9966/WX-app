@@ -15,11 +15,14 @@ export interface Order {
   version_id:string
   state:'review'|'support'|'pending'|'closing'|'closed'|'paid'|'refunding'|'refunded'
   trade:string|null
+  goods_id?:string|null
+  file_pending?:boolean|null
+  needs_review?:boolean
 }
 
 // Internal only. Buyer identity and channel evidence must never come from a form.
 export function orderBook(db:Database) {
-  async function checkout(buyer:string, product:string, platform:Platform) {
+  async function checkout(buyer:string, product:string, platform:Platform,check?:(version:Version,existing?:Order)=>string) {
     return db.transaction(async tx=>{
       const current=(await tx.query<Version>(
         "SELECT * FROM versions WHERE product=$1 AND state='preview' FOR UPDATE",[product])).rows[0]
@@ -27,14 +30,15 @@ export function orderBook(db:Database) {
       const existing=(await tx.query<Order>(
         "SELECT * FROM orders WHERE buyer=$1 AND product=$2 AND (needs_review OR state NOT IN ('closed','refunded')) ORDER BY needs_review DESC",
         [buyer,product])).rows[0]
+      const goodsId=check?.(current,existing)
       if(existing){
-        if(existing.state==='pending' && existing.platform===platform) return existing
+        if(!existing.needs_review && existing.state==='pending' && existing.platform===platform) return existing
         throw new Problem(409,existing.trade?'已购买该资料':'请先确认旧订单已关闭')
       }
       return (await tx.query<Order>(
-        `INSERT INTO orders(id,buyer,product,version_id,price,license,platform,state)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,'pending') RETURNING *`,
-        [randomUUID(),buyer,product,current.id,current.meta.priceFen,current.meta.license,platform])).rows[0]
+        `INSERT INTO orders(id,buyer,product,version_id,price,license,platform,state,goods_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',$8) RETURNING *`,
+        [randomUUID(),buyer,product,current.id,current.meta.priceFen,current.meta.license,platform,goodsId??null])).rows[0]
     })
   }
   async function requestClose(id:string,buyer:string){
@@ -46,7 +50,7 @@ export function orderBook(db:Database) {
   async function canRead(buyer:string,versionId:string){
     return (await db.query(
       `SELECT 1 FROM orders o JOIN versions v ON v.id=o.version_id
-       WHERE o.buyer=$1 AND v.id=$2 AND o.state IN ('paid','refunding')
+       WHERE o.buyer=$1 AND v.id=$2 AND o.state IN ('paid','refunding') AND o.file_pending IS NOT TRUE
        AND v.state IN ('preview','offline')`,[buyer,versionId])).rows.length>0
   }
   async function unsettled(){

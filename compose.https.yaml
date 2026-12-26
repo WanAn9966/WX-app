@@ -1,0 +1,29 @@
+services:
+  store:
+    environment:
+      STUDY_PUBLIC_ORIGIN: ${STUDY_PUBLIC_ORIGIN:?set STUDY_PUBLIC_ORIGIN}
+      STUDY_WECHAT_APP_ID:
+      STUDY_WECHAT_SECRET:
+      STUDY_ENABLE_SALES:
+      STUDY_RELEASES:
+      STUDY_XPAY_OFFER_ID:
+      STUDY_XPAY_APP_KEY:
+      STUDY_XPAY_ENV:
+      STUDY_XPAY_PRODUCTS:
+  gateway:
+    image: caddy:2-alpine
+    depends_on:
+      store:
+        condition: service_healthy
+    environment:
+      STUDY_PUBLIC_ORIGIN: ${STUDY_PUBLIC_ORIGIN:?set STUDY_PUBLIC_ORIGIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./ops/Caddyfile:/etc/caddy/Caddyfile:ro
+      - gateway-data:/data
+      - gateway-config:/config
+volumes:
+  gateway-data:
+  gateway-config:

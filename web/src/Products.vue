@@ -22,6 +22,19 @@ const fresh = ():Version['meta']=>({
 })
 const screen=ref<'orders'|'login'|'list'|'editor'>('login')
 const password=ref(''), busy=ref(false), error=ref(''), note=ref('')
+type Config={external:boolean;configured:boolean;sales:boolean;approvals?:{versionId:string;kind:string;priceFen:number;platforms:string[]}[]}
+const config=ref<Config>()
+function isApproved(row:Version){
+  return config.value?.approvals?.some(r=>r.versionId===row.id&&r.kind===row.meta.kind&&r.priceFen===row.meta.priceFen)
+}
+function stateName(row:Version){
+  return row.published&&isApproved(row)?'小程序已展示':labels[row.state]
+}
+async function syncOrder(order:string){
+  try{await request('/owner/orders/'+order+'/sync',{})}
+  finally{if(screen.value==='orders')await showOrders()}
+  note.value='已完成本次查询，请以订单状态为准'
+}
 const orders=ref<OrderRow[]>([])
 async function showOrders(){
   orders.value=await request('/owner/orders')
@@ -63,6 +76,7 @@ async function refresh(){ rows.value=await request('/owner/items') }
 async function login(){
   await request('/login',{password:password.value})
   password.value=''
+  config.value=await request('/owner/release')
   await refresh()
   screen.value='list'
 }
@@ -75,7 +89,7 @@ async function logout(){
 }
 onMounted(async()=>{
   const res=await fetch('/owner/items')
-  if(res.ok){rows.value=await res.json();screen.value='list'}
+  if(res.ok){rows.value=await res.json();await run(async()=>{config.value=await request('/owner/release');screen.value='list'})}
   else if(res.status!==403)error.value='无法打开商品列表，请检查本机服务'
 })
 function back(){
@@ -142,6 +156,7 @@ async function action(type:string){
   if(type==='restore') {
     try{await upload('restore')}finally{note.value=''}
   } else {
+    if(type==='publish'&&!window.confirm('确认向小程序用户公开该版本、样例和售后联系方式？购买仍受渠道配置限制。'))return
     if(type==='review'&&!window.confirm('已重新核实内容和授权，确认解除停发？解除后仍为下架状态。'))return
     if(type==='preview'&&!window.confirm('确认加入本机展示？同一商品的旧版将自动下架。'))return
     const body=type==='price'?{priceFen:fen()}:type==='review'?{approved:true}:{reason:reason.value}
@@ -155,7 +170,7 @@ async function action(type:string){
 
 <template>
   <header><div class="wrap head"><div class="brand"><i><Layers/></i>知栈</div><span class="divider"></span>店主工作台
-    <span class="local"><Monitor/>仅本机</span>
+    <span class="local"><Monitor/>{{config?.external?'店主管理':'仅本机'}}</span>
     <button v-if="screen!=='login'" class="plain" :disabled="busy" @click="run(logout)"><LogOut/>退出</button>
   </div></header>
   <main class="wrap">
@@ -167,9 +182,9 @@ async function action(type:string){
         <button class="primary" :disabled="busy">进入工作台<ArrowRight/></button>
         <small><ShieldCheck/>文件与数据保存在这台电脑</small>
       </form>
-      <Orders v-else-if="screen==='orders'" key="orders" :rows="orders" :busy="busy" @back="back" @refresh="run(showOrders)"/>
+      <Orders :configured="config?.configured===true" @sync="order=>run(()=>syncOrder(order))" v-else-if="screen==='orders'" key="orders" :rows="orders" :busy="busy" @back="back" @refresh="run(showOrders)"/>
       <section v-else-if="screen==='list'" key="list">
-        <div class="titlebar"><div><h1>资料管理</h1><p>管理原件和版本，展示仅在本机生效。</p></div>
+        <div class="titlebar"><div><h1>资料管理</h1><p>{{config?.external?'本机预览后，可单独发布已核准的版本。':'管理原件和版本，展示仅在本机生效。'}}</p></div>
           <div class="line"><button class="secondary" :disabled="busy" @click="run(showOrders)">订单管理</button>
             <button class="primary" :disabled="busy" @click="edit()"><Plus/>新建商品</button></div>
         </div>
@@ -193,7 +208,7 @@ async function action(type:string){
                 <span class="kind">{{kinds[row.meta.kind]}}</span>
                 <span>{{row.meta.version?'v'+row.meta.version:'未填版本'}}</span>
                 <b>¥{{price(row.meta.priceFen)}}</b>
-                <span><em :class="row.state">{{labels[row.state]}}</em></span><ChevronRight/>
+                <span><em :class="row.state">{{stateName(row)}}</em></span><ChevronRight/>
               </button>
             </TransitionGroup>
           </template>
@@ -202,7 +217,7 @@ async function action(type:string){
       <section v-else key="editor">
         <button class="plain back" :disabled="busy" @click="back"><ArrowLeft/>资料管理</button>
         <div class="titlebar"><h1>{{locked?'版本详情':parent?'新建版本':id?'编辑草稿':'新建商品'}}</h1>
-          <em v-if="current" :class="current.state">{{labels[current.state]}}</em>
+          <em v-if="current" :class="current.state">{{stateName(current)}}</em>
         </div>
         <fieldset :disabled="busy" class="layout">
           <div class="card form">
@@ -259,12 +274,23 @@ async function action(type:string){
                 <button class="secondary" @click="run(()=>save(false))">保存草稿</button>
               </template>
               <template v-else-if="current">
+                <details class="release-ids"><summary>商品与版本编号</summary>
+                  <p>商品 ID　{{current.product}}</p><p>版本 ID　{{current.id}}</p>
+                  <p>分类　{{current.meta.kind}} · 定价 {{current.meta.priceFen}} 分</p>
+                </details>
+                <template v-if="config?.external && current.state==='preview'">
+                  <p v-if="!isApproved(current)">此版本或价格未登记，暂不对外展示</p>
+                  <template v-else>
+                    <p>{{config.sales?'购买范围取决于终端和道具配置':'新订单已关闭，仅供浏览'}}</p>
+                    <button v-if="!current.published" class="primary" @click="run(()=>action('publish'))">发布到小程序</button>
+                  </template>
+                </template>
                 <button class="primary" @click="edit(current,true)"><Plus/>发布新版本草稿</button>
                 <button class="secondary" v-if="current.state==='preview'" @click="run(()=>action('offline'))">普通下架</button>
                 <p v-if="current.state==='offline'">{{current.reason}}</p>
                 <button class="secondary" v-if="current.state==='offline'" @click="run(()=>action('preview'))">恢复本机展示</button>
                 <template v-if="current.state!=='blocked'">
-                  <label>紧急停发原因<input v-model="reason" placeholder="例如发现敏感信息"></label>
+                  <label>紧急停发原因（买家可见）<input v-model="reason" placeholder="例如发现敏感信息"></label>
                   <button class="danger" :disabled="!reason.trim()" @click="run(()=>action('block'))">停发此版本</button>
                 </template>
                 <template v-else><p>停发原因　{{current.reason}}</p><button class="secondary" @click="run(()=>action('review'))">复核后解除停发</button></template>

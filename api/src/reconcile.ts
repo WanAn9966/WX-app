@@ -1,28 +1,25 @@
-import type {orderBook,Order} from './orders'
-import type {VerifiedEvent} from './events'
+import type {Order} from './orders'
 
-// The channel adapter must confirm closure before returning a closed event.
 export function startReconciliation(
-  book:ReturnType<typeof orderBook>,
-  lookup:(order:Order)=>Promise<VerifiedEvent|null>,
+  orders:(recent:boolean)=>Promise<Order[]>,
+  sync:(order:Order)=>Promise<void>,
   report:(error:unknown)=>void
 ){
-  let running=false
-  const timer=setInterval(async()=>{
-    if(running) return
-    running=true
-    try {
-      for(const order of await book.unsettled()){
-        try {
-          const event=await lookup(order)
-          if(event){
-            if(event.orderId!==order.id) throw new Error('查单结果与请求不匹配')
-            await book.applyQuery(event)
-          }
-        } catch(error){report(error)}
-      }
-    } catch(error){report(error)}
-    finally {running=false}
-  },300000)
-  return ()=>clearInterval(timer)
+  let stopped=false
+  function schedule(recent:boolean,delay:number){
+    let running=false
+    return setInterval(async()=>{
+      if(running)return
+      running=true
+      try{
+        for(const order of await orders(recent)){
+          if(stopped)return
+          try{await sync(order)}catch(error){report(error)}
+        }
+      }catch(error){report(error)}
+      finally{running=false}
+    },delay)
+  }
+  const fast=schedule(true,5000),full=schedule(false,300000)
+  return ()=>{stopped=true;clearInterval(fast);clearInterval(full)}
 }

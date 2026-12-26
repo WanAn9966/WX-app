@@ -7,13 +7,17 @@ import {openStore} from './database'
 import { join, resolve } from 'node:path'
 import type { Readable } from 'node:stream'
 import { catalog } from './catalog'
-import { identity } from './identity'
+import {bindRelease,purchasable,type Release} from './release'
+import { identity,isPublic } from './identity'
 import { Problem } from './error'
 
-export async function createApp({root,password,web=false,identify,postgres,mirror}:{mirror?:Mirror;postgres?:string;root:string;password:string;web?:boolean;identify?:Identify}) {
+export async function createApp({root,password,web=false,identify,postgres,mirror,release}:{release?:Release;mirror?:Mirror;postgres?:string;root:string;password:string;web?:boolean;identify?:Identify}) {
   const dir=join(root,'objects')
   const {db,close}=await openStore(root,postgres)
-  const items = catalog(db,dir,mirror)
+  if(release){
+    try{await bindRelease(db,release)}catch(error){await close();throw error}
+  }
+  const items = catalog(db,dir,mirror,release)
   const app = Fastify({bodyLimit:65536})
   app.addHook('onClose',close)
   app.setErrorHandler((err:Error & {statusCode?:number},_,reply)=>{
@@ -22,10 +26,19 @@ export async function createApp({root,password,web=false,identify,postgres,mirro
     console.error(err.message)
     return reply.code(500).send({message:'本机服务出现异常，请查看终端'})
   })
-  identity(app,password)
+  identity(app,password,release?.origin)
   registerDownloads(app,db,items)
-  registerOrders(app,db,identify)
-  app.get('/catalog',()=>items.visible())
+  registerOrders(app,db,items,identify,release)
+  app.get<{Querystring:{platform?:string}}>('/catalog',async req=>{
+    if(!isPublic(req))return items.visible()
+    const rows=await items.visible(true)
+    return rows.map(row=>({...row,purchasable:!!row.versionId&&
+      purchasable(release,row.id,row.versionId,row.kind,row.priceFen,req.query.platform)}))
+  })
+  app.get('/owner/release',()=>({
+    external:!!release,configured:!!release?.gateway,sales:!!release?.sales,
+    approvals:release?.approvals.map(a=>({versionId:a.versionId,priceFen:a.priceFen,kind:a.kind,platforms:a.platforms}))
+  }))
   app.get('/owner/items',()=>items.list())
   app.post<{Body:Parameters<typeof items.create>[0]}>('/owner/drafts',async (req,reply)=>{
     const result = await items.create(req.body)
@@ -45,6 +58,10 @@ export async function createApp({root,password,web=false,identify,postgres,mirro
     return reply.header('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(filename))
       .type('application/octet-stream').send(open())
   })
-  if (web) await app.register(fastifyStatic,{root:resolve('web/dist')})
+  if(web){
+    await app.register(fastifyStatic,{root:resolve('web/dist')})
+    for(const path of ['/','/index.html'])
+      app.get(path,(req,reply)=>reply.sendFile(isPublic(req)?'portal.html':'index.html'))
+  }
   return app
 }

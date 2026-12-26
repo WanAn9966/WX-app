@@ -24,7 +24,7 @@ export async function applyEvent(db:Database,event:VerifiedEvent,query=false){
     if(event.kind==='closed'){
       if(query && order.state==='closed') await tx.query('UPDATE orders SET needs_review=false WHERE id=$1',[order.id])
       if(order.state==='pending'||order.state==='closing')
-        await tx.query("UPDATE orders SET state='closed' WHERE id=$1",[order.id])
+        await tx.query("UPDATE orders SET state='closed',needs_review=false WHERE id=$1",[order.id])
       return
     }
     if(!event.transaction || (order.trade && order.trade!==event.transaction))
@@ -45,6 +45,10 @@ export async function applyEvent(db:Database,event:VerifiedEvent,query=false){
     else if(event.kind==='refunding' && state==='paid') state='refunding'
     else if(event.kind==='refund_failed' && state==='refunding') state='paid'
     else if(event.kind!=='paid') throw new Problem(409,'退款状态需要复查')
-    await tx.query('UPDATE orders SET state=$2,trade=$3,needs_review=false WHERE id=$1',[order.id,state,event.transaction])
+    const firstPayment=order.goods_id!=null&&!order.trade&&state==='paid'
+    await tx.query(`UPDATE orders SET state=$2,trade=$3,needs_review=false,
+      file_pending=CASE WHEN $4 THEN true ELSE file_pending END,
+      delivery_pending=CASE WHEN $4 THEN true ELSE delivery_pending END WHERE id=$1`,
+      [order.id,state,event.transaction,firstPayment])
   })
 }
