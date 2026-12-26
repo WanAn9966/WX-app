@@ -1,0 +1,57 @@
+import type { PGlite } from '@electric-sql/pglite'
+import { randomUUID } from 'node:crypto'
+import type {Version} from './catalog'
+import { Problem } from './error'
+import { applyEvent } from './events'
+
+export type Platform = 'android' | 'ios'
+export interface Order {
+  id:string
+  buyer:string
+  product:string
+  platform:Platform
+  price:number
+  license:string
+  version_id:string
+  state:'pending'|'closing'|'closed'|'paid'|'refunding'|'refunded'
+  trade:string|null
+}
+
+// Internal only. Buyer identity and channel evidence must never come from a form.
+export function orderBook(db:PGlite) {
+  async function checkout(buyer:string, product:string, platform:Platform) {
+    return db.transaction(async tx=>{
+      const current=(await tx.query<Version>(
+        "SELECT * FROM versions WHERE product=$1 AND state='preview' FOR UPDATE",[product])).rows[0]
+      if(!current) throw new Problem(409,'该资料已下架')
+      const existing=(await tx.query<Order>(
+        "SELECT * FROM orders WHERE buyer=$1 AND product=$2 AND state NOT IN ('closed','refunded')",
+        [buyer,product])).rows[0]
+      if(existing){
+        if(existing.state==='pending' && existing.platform===platform) return existing
+        throw new Problem(409,existing.trade?'已购买该资料':'请先确认旧订单已关闭')
+      }
+      return (await tx.query<Order>(
+        `INSERT INTO orders(id,buyer,product,version_id,price,license,platform,state)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'pending') RETURNING *`,
+        [randomUUID(),buyer,product,current.id,current.meta.priceFen,current.meta.license,platform])).rows[0]
+    })
+  }
+  async function requestClose(id:string,buyer:string){
+    const result=await db.query(
+      "UPDATE orders SET state='closing' WHERE id=$1 AND buyer=$2 AND state IN ('pending','closing') RETURNING id",
+      [id,buyer])
+    if(!result.rows.length) throw new Problem(409,'订单无法取消')
+  }
+  async function canRead(buyer:string,versionId:string){
+    return (await db.query(
+      `SELECT 1 FROM orders o JOIN versions v ON v.id=o.version_id
+       WHERE o.buyer=$1 AND v.id=$2 AND o.state IN ('paid','refunding')
+       AND v.state IN ('preview','offline')`,[buyer,versionId])).rows.length>0
+  }
+  async function unsettled(){
+    return (await db.query<Order>(
+      "SELECT * FROM orders WHERE state IN ('pending','closing','refunding') ORDER BY created_at")).rows
+  }
+  return {checkout,requestClose,canRead,unsettled,applyVerified:applyEvent.bind(null,db)}
+}

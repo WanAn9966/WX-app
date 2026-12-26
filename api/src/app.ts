@@ -13,6 +13,7 @@ export async function createApp({root,password,web=false}:{root:string;password:
   await mkdir(dir,{recursive:true,mode:0o700})
   const db = await PGlite.create(join(root,'db'))
   await db.exec(await readFile(resolve('api/db/001_catalog.sql'),'utf8'))
+  await db.exec(await readFile(resolve('api/db/002_orders.sql'),'utf8'))
   const items = catalog(db,dir)
   const app = Fastify({bodyLimit:65536})
   app.addHook('onClose',async()=>db.close())
