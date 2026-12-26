@@ -42,6 +42,15 @@ it('刷新、取消、120 秒及 300 秒边界',async()=>{
   now+=300000
   await expect(sessions.claim(fourth.id,'original')).rejects.toThrow()
 })
+it('校验原件期间停发，即使恢复也不能开始发送',async()=>{
+  const s=await create()
+  await sessions.confirm(s.id,s.code,'v1',null)
+  await sessions.claim(s.id,'original')
+  await db.exec("UPDATE versions SET state='blocked'; UPDATE versions SET state='offline'")
+  expect((await sessions.history())[0].state).toBe('interrupted')
+  await expect(sessions.start(s.id)).rejects.toThrow()
+})
+
 it('紧急停发使店主授权失效，退款后重购也不能复用旧授权',async()=>{
   const s=await create()
   await sessions.confirm(s.id,s.code,'v1',null)

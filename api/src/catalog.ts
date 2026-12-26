@@ -68,7 +68,8 @@ export function catalog(db:PGlite, dir:string) {
     const row = await find(id)
     if (row.state === 'blocked') throw new Problem(403,'原件已停发')
     if (!row.file) throw new Problem(404,'尚未上传原件')
-    return {filename:row.file.filename,stream:createReadStream(await verify(dir,row.file))}
+    const path=await verify(dir,row.file)
+    return {filename:row.file.filename,open:()=>createReadStream(path)}
   }
 
   async function change(id:string, action:string, body: Meta & {reason?:string; replacing?:boolean}) {

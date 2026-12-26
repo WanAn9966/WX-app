@@ -44,9 +44,9 @@ export async function createApp({root,password,web=false}:{root:string;password:
     return items.upload(id,req.query.name,req.body,Number(req.headers['content-length']),op==='restore')
   })
   app.get<{Params:{id:string}}>('/owner/:id/file',async(req,reply)=>{
-    const {filename,stream} = await items.openOriginal(req.params.id)
+    const {filename,open} = await items.openOriginal(req.params.id)
     return reply.header('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(filename))
-      .type('application/octet-stream').send(stream)
+      .type('application/octet-stream').send(open())
   })
   if (web) await app.register(fastifyStatic,{root:resolve('web/dist')})
   return app

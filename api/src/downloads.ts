@@ -48,6 +48,14 @@ export function downloads(db:PGlite,now=Date.now){
     if(!result.rows.length)throw denied()
     return result.rows[0].version_id
   }
+  async function start(id:string){
+    const result=await db.query(
+      `UPDATE downloads d SET started=true
+       WHERE d.id=$1 AND d.state='sending' AND NOT d.started AND d.expires>$2
+       AND (d.order_id IS NULL OR EXISTS (SELECT 1 FROM orders o WHERE o.id=d.order_id AND o.state IN ('paid','refunding')))
+       RETURNING d.id`,[id,now()])
+    if(!result.rows.length)throw denied()
+  }
   async function cancel(id:string,browser:string){
     await db.query("DELETE FROM downloads WHERE id=$1 AND browser=$2 AND state IN ('waiting','ready')",[id,browser])
     return {ok:true}
@@ -59,7 +67,7 @@ export function downloads(db:PGlite,now=Date.now){
     return (await db.query<{requested:Date;state:string;version_id:string}>(`SELECT requested,state,version_id FROM downloads
       WHERE requested IS NOT NULL ORDER BY requested DESC LIMIT 100`)).rows
   }
-  return {create,confirm,status,claim,cancel,finish,history}
+  return {create,confirm,status,claim,start,cancel,finish,history}
 }
 
 function credential(req:FastifyRequest){
@@ -87,17 +95,18 @@ export function registerDownloads(app:FastifyInstance,db:PGlite,items:ReturnType
     const {id}=req.params
     const version=await sessions.claim(id,credential(req))
     try{
-      const {filename,stream}=await items.openOriginal(version)
+      const original=await items.openOriginal(version)
+      await sessions.start(id)
       if(reply.raw.destroyed){
-        stream.destroy()
         reply.hijack()
         await sessions.finish(id,false)
         return
       }
+      const stream=original.open()
       reply.raw.once('close',()=>{
         sessions.finish(id,reply.raw.writableFinished && stream.readableEnded).catch(err=>app.log.error(err))
       })
-      return reply.header('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(filename))
+      return reply.header('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(original.filename))
         .type('application/octet-stream').send(stream)
     }catch(error){
       await sessions.finish(id,false)

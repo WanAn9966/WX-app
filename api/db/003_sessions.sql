@@ -8,10 +8,12 @@ CREATE TABLE IF NOT EXISTS downloads (
   state text NOT NULL CHECK(state IN ('waiting','ready','cancelled','sending','finished','interrupted')),
   requested timestamptz
 );
+ALTER TABLE downloads ADD COLUMN IF NOT EXISTS started boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS downloads_browser ON downloads(browser);
 CREATE OR REPLACE FUNCTION invalidate_downloads() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   UPDATE downloads SET state='cancelled' WHERE version_id=NEW.id AND state='ready';
+  UPDATE downloads SET state='interrupted' WHERE version_id=NEW.id AND state='sending' AND NOT started;
   RETURN NEW;
 END $$;
 CREATE OR REPLACE TRIGGER stop_downloads AFTER UPDATE OF state ON versions
