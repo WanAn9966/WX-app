@@ -1,4 +1,5 @@
-import type { PGlite } from '@electric-sql/pglite'
+import type {Mirror} from './cos'
+import type {Database} from './postgres'
 import { randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import type { Readable } from 'node:stream'
@@ -35,7 +36,15 @@ function metadata(body:Meta): Meta {
   return {...text,priceFen:price(body.priceFen),kind:body.kind,tags:body.tags,approved:body.approved===true}
 }
 
-export function catalog(db:PGlite, dir:string) {
+export function catalog(db:Database, dir:string,mirror?:Mirror) {
+  async function original(file:Original){
+    try{return await verify(dir,file)}
+    catch(error){
+      if(!mirror||!(error instanceof Problem)||error.statusCode!==409)throw error
+      await mirror.recover(dir,file)
+      return verify(dir,file)
+    }
+  }
   async function find(id:string) {
     const item = (await db.query<Version>('SELECT * FROM versions WHERE id=$1',[id])).rows[0]
     if (!item) throw new Problem(404,'资料不存在')
@@ -57,6 +66,9 @@ export function catalog(db:PGlite, dir:string) {
     if (!restore && row.state !== 'draft') throw new Problem(409,'换文件请新建版本')
     if (!restore && row.file) await db.query("UPDATE versions SET pending=true WHERE id=$1 AND state='draft'",[id])
     const file = await save(dir,name,stream,size,restore && row.file ? row.file : undefined)
+    if(mirror){
+      await mirror.put(dir,file).catch(()=>{throw new Problem(503,'私有存储上传失败，请重新上传')})
+    }
     if (!restore) {
       const res = await db.query("UPDATE versions SET file=$2,pending=false WHERE id=$1 AND state='draft' RETURNING id",[id,JSON.stringify(file)])
       if (!res.rows.length) throw new Problem(409,'版本状态发生变化，请刷新')
@@ -68,7 +80,7 @@ export function catalog(db:PGlite, dir:string) {
     const row = await find(id)
     if (row.state === 'blocked') throw new Problem(403,'原件已停发')
     if (!row.file) throw new Problem(404,'尚未上传原件')
-    const path=await verify(dir,row.file)
+    const path=await original(row.file)
     return {filename:row.file.filename,open:()=>createReadStream(path)}
   }
 
@@ -88,7 +100,7 @@ export function catalog(db:PGlite, dir:string) {
         if (row.pending) throw new Problem(422,'替换尚未完成，请重新上传原件')
         if (!file || !meta.approved || fields.some(k=>!meta[k]))
           throw new Problem(422,'请填写完整资料、上传原件并确认销售授权')
-        await verify(dir,file)
+        await original(file)
         const dup = await tx.query("SELECT id FROM versions WHERE product=$1 AND id<>$2 AND state<>'draft' AND meta->>'version'=$3",[product,id,meta.version])
         if (dup.rows.length) throw new Problem(409,'同一商品的版本号不能重复')
         await tx.query("UPDATE versions SET state='offline',reason='换版自动下架' WHERE product=$1 AND state='preview'",[product])
@@ -100,7 +112,7 @@ export function catalog(db:PGlite, dir:string) {
         await tx.query("UPDATE versions SET state='blocked',reason=$2 WHERE id=$1",[id,body.reason.trim()])
       } else if (action === 'review' && state === 'blocked' && body.approved === true) {
         if (!file) throw new Problem(409,'未找到原件')
-        await verify(dir,file)
+        await original(file)
         await tx.query("UPDATE versions SET state='offline',reason='已复核，原停发原因：'||reason WHERE id=$1",[id])
       } else throw new Problem(409,'当前状态不允许此操作')
       return {ok:true}

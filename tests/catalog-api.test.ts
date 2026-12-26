@@ -207,3 +207,27 @@ it('扫码取件必须店主授权，其他浏览器不能领取，原浏览器�
     expect(records.json()[0]).toMatchObject({version_id:version,state:'finished'})
   }
 })
+
+
+it('开启私有镜像后上传并补回丢失的原件，镜像失败时不登记商品文件',async()=>{
+  await app.close()
+  const bytes=zip('mirror')
+  let stored=false
+  app=await createApp({...config,mirror:{
+    async put(){
+      if(stored)throw new Error('test offline')
+      stored=true
+    },
+    async recover(dir,file){await writeFile(join(dir,file.sha256),bytes)}
+  }})
+  await login()
+  const id=await draft()
+  expect((await upload(id,bytes)).statusCode).toBe(200)
+  expect(stored).toBe(true)
+  const row=(await list()).find((item:any)=>item.id===id)
+  await rm(join(root,'objects',row.file.sha256))
+  expect((await read(id)).rawPayload).toEqual(bytes)
+  const second=await draft()
+  expect((await upload(second,zip('offline'))).statusCode).toBe(503)
+  expect((await list()).find((item:any)=>item.id===second).file).toBeNull()
+},30000)

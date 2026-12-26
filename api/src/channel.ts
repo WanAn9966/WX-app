@@ -1,6 +1,6 @@
 import {downloads} from './downloads'
 import type {FastifyInstance,FastifyRequest} from 'fastify'
-import type {PGlite} from '@electric-sql/pglite'
+import type {Database} from './postgres'
 import type {Version} from './catalog'
 import type {Order,Platform} from './orders'
 import type {VerifiedEvent} from './events'
@@ -16,7 +16,7 @@ export type OrderRow={
   events:{kind:VerifiedEvent['kind'];at:string}[]
   downloads:{state:'sending'|'interrupted'|'finished';at:string}[]
 }
-export function registerOrders(app:FastifyInstance,db:PGlite,identify?:Identify){
+export function registerOrders(app:FastifyInstance,db:Database,identify?:Identify){
   async function list(buyer:string|null){
     return (await db.query<OrderRow>(`
       SELECT o.id,v.file->>'filename' AS filename,v.meta->>'title' AS title,v.meta->>'version' AS version,

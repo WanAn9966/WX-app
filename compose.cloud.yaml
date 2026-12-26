@@ -1,0 +1,8 @@
+services:
+  store:
+    environment:
+      - STUDY_POSTGRES_URL
+      - STUDY_COS_BUCKET
+      - STUDY_COS_REGION
+      - STUDY_COS_SECRET_ID
+      - STUDY_COS_SECRET_KEY

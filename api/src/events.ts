@@ -1,4 +1,4 @@
-import type {PGlite} from '@electric-sql/pglite'
+import type {Database} from './postgres'
 import type {Order} from './orders'
 import {Problem} from './error'
 
@@ -6,7 +6,7 @@ export type VerifiedEvent = Pick<Order,'buyer'|'product'|'price'|'platform'> &
   {id:string; orderId:string} &
   ({kind:'closed'} | {kind:'paid'|'refunding'|'refund_failed'|'refunded'; transaction:string})
 
-export async function applyEvent(db:PGlite,event:VerifiedEvent,query=false){
+export async function applyEvent(db:Database,event:VerifiedEvent,query=false){
   await db.transaction(async tx=>{
     const order=(await tx.query<Order>('SELECT * FROM orders WHERE id=$1 FOR UPDATE',[event.orderId])).rows[0]
     if(!order || !event.id || order.buyer!==event.buyer || order.product!==event.product ||

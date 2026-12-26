@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto'
-import {access,copyFile,mkdir,readFile,rm,writeFile} from 'node:fs/promises'
+import {access,readdir,copyFile,mkdir,readFile,rm,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {openStore} from './database'
 import {verify,type Original} from './storage'
@@ -20,9 +20,9 @@ async function originals(from:string,to:string,versions:{file:Original|null}[]){
   }
 }
 
-export async function backup(root:string,target:string){
-  await access(join(root,'db','PG_VERSION'))
-  const {db,close}=await openStore(root)
+export async function backup(root:string,target:string,postgres?:string){
+  await access(postgres===undefined?join(root,'db','PG_VERSION'):join(root,'.postgres-id'))
+  const {db,close}=await openStore(root,postgres)
   try{
     await mkdir(target,{mode:0o700})
     const snapshot:Record<string,unknown>={format:1}
@@ -39,24 +39,25 @@ export async function backup(root:string,target:string){
   }finally{await close()}
 }
 
-export async function restore(source:string,target:string){
+export async function restore(source:string,target:string,postgres?:string){
   const data=await readFile(join(source,'snapshot.json'),'utf8')
   if(digest(data)!==await readFile(join(source,'snapshot.sha256'),'utf8'))throw new Error('备份校验失败')
   const snapshot=JSON.parse(data)
   if(snapshot.format!==1||tables.some(t=>!Array.isArray(snapshot[t])))throw new Error('备份格式错误')
   await mkdir(target,{mode:0o700})
-  const {db,close}=await openStore(target)
+  let store:Awaited<ReturnType<typeof openStore>>|undefined
   try{
-    await originals(source,target,snapshot.versions)
-    await db.transaction(async tx=>{
+    store=await openStore(target,postgres,async tx=>{
+      await originals(source,target,snapshot.versions)
       for(const name of tables)
         await tx.query('INSERT INTO '+name+' SELECT * FROM json_populate_recordset(NULL::'+name+',$1::json)',[JSON.stringify(snapshot[name])])
     })
   }catch(error){
-    // Only this invocation's exclusively created directory, still locked.
-    await db.close()
+    // A lost COMMIT acknowledgement may leave a live remote database.
+    if(postgres!==undefined&&(await readdir(target)).includes('.postgres-id'))
+      throw new Error('数据库提交结果不确定，已保留恢复目录，请核对目标库和原件',{cause:error})
     await rm(target,{recursive:true})
     throw error
   }
-  await close()
+  await store.close()
 }

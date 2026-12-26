@@ -1,12 +1,12 @@
 import {randomBytes,randomInt} from 'node:crypto'
 import type {FastifyInstance,FastifyRequest} from 'fastify'
-import type {PGlite} from '@electric-sql/pglite'
+import type {Database} from './postgres'
 import type {catalog} from './catalog'
 import {Problem} from './error'
 
 function denied(){return new Problem(403,'本次请求无效或已过期，请重新生成二维码')}
 
-export function downloads(db:PGlite,now=Date.now){
+export function downloads(db:Database,now=Date.now){
   async function create(browser:string){
     const id=randomBytes(16).toString('hex')
     const code=String(randomInt(10000)).padStart(4,'0')
@@ -76,7 +76,7 @@ function credential(req:FastifyRequest){
   return key
 }
 
-export function registerDownloads(app:FastifyInstance,db:PGlite,items:ReturnType<typeof catalog>){
+export function registerDownloads(app:FastifyInstance,db:Database,items:ReturnType<typeof catalog>){
   const sessions=downloads(db)
   type Route={Params:{id:string}}
   app.post('/sessions',async(req,reply)=>{

@@ -1,3 +1,4 @@
+import type {Mirror} from './cos'
 import {registerOrders,type Identify} from './channel'
 import {registerDownloads} from './downloads'
 import Fastify from 'fastify'
@@ -9,10 +10,10 @@ import { catalog } from './catalog'
 import { identity } from './identity'
 import { Problem } from './error'
 
-export async function createApp({root,password,web=false,identify}:{root:string;password:string;web?:boolean;identify?:Identify}) {
+export async function createApp({root,password,web=false,identify,postgres,mirror}:{mirror?:Mirror;postgres?:string;root:string;password:string;web?:boolean;identify?:Identify}) {
   const dir=join(root,'objects')
-  const {db,close}=await openStore(root)
-  const items = catalog(db,dir)
+  const {db,close}=await openStore(root,postgres)
+  const items = catalog(db,dir,mirror)
   const app = Fastify({bodyLimit:65536})
   app.addHook('onClose',close)
   app.setErrorHandler((err:Error & {statusCode?:number},_,reply)=>{

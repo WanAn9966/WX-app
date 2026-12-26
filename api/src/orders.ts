@@ -1,4 +1,4 @@
-import type { PGlite } from '@electric-sql/pglite'
+import type {Database} from './postgres'
 import { randomUUID } from 'node:crypto'
 import type {Version} from './catalog'
 import { Problem } from './error'
@@ -18,7 +18,7 @@ export interface Order {
 }
 
 // Internal only. Buyer identity and channel evidence must never come from a form.
-export function orderBook(db:PGlite) {
+export function orderBook(db:Database) {
   async function checkout(buyer:string, product:string, platform:Platform) {
     return db.transaction(async tx=>{
       const current=(await tx.query<Version>(
