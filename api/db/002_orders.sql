@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS orders (
   trade text UNIQUE,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS needs_review boolean NOT NULL DEFAULT false;
 CREATE UNIQUE INDEX IF NOT EXISTS active_order ON orders(buyer,product)
   WHERE state IN ('pending','closing','paid','refunding');
 CREATE TABLE IF NOT EXISTS order_events (

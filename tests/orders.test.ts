@@ -97,3 +97,36 @@ it('每五分钟查单，首次网络失败后下一次补发',async()=>{
     await vi.waitFor(async()=>expect(await book.canRead('alice','v1')).toBe(true))
   } finally { stop();vi.useRealTimers() }
 })
+
+it('关单后迟到通知等待复查，复查确认后才授权',async()=>{
+  const e=event(await buy())
+  await book.applyVerified({...e,id:'closed',kind:'closed'})
+  await book.applyVerified(e)
+  expect(await book.canRead('alice','v1')).toBe(false)
+  expect((await book.unsettled())[0].state).toBe('review')
+  await book.applyQuery(e)
+  expect(await book.canRead('alice','v1')).toBe(true)
+})
+
+it('新单存在时保留旧单冲突，交由售后核实',async()=>{
+  const e=event(await buy())
+  await book.applyVerified({...e,id:'closed',kind:'closed'})
+  await buy()
+  await book.applyVerified(e)
+  await book.applyQuery(e)
+  expect((await book.unsettled()).map(o=>o.state)).toContain('review')
+  expect(await book.canRead('alice','v1')).toBe(false)
+})
+
+it('换版不改变旧单，停发时到账进入待售后清单',async()=>{
+  const e=event(await buy())
+  await db.exec(`UPDATE versions SET state='blocked';
+    INSERT INTO versions(id,product,meta,state) VALUES
+    ('v2','book','{"priceFen":1990,"license":"新版","version":"2.0"}','preview')`)
+  await book.applyVerified(e)
+  expect((await book.unsettled())[0]).toMatchObject({state:'support',version_id:'v1'})
+  await expect(buy()).rejects.toThrow()
+  expect(await book.canRead('alice','v2')).toBe(false)
+  await db.exec("UPDATE versions SET state='offline' WHERE id='v1'")
+  expect(await book.canRead('alice','v1')).toBe(true)
+})

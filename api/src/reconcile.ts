@@ -17,7 +17,7 @@ export function startReconciliation(
           const event=await lookup(order)
           if(event){
             if(event.orderId!==order.id) throw new Error('查单结果与请求不匹配')
-            await book.applyVerified(event)
+            await book.applyQuery(event)
           }
         } catch(error){report(error)}
       }

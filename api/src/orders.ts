@@ -2,7 +2,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { randomUUID } from 'node:crypto'
 import type {Version} from './catalog'
 import { Problem } from './error'
-import { applyEvent } from './events'
+import { applyEvent, type VerifiedEvent } from './events'
 
 export type Platform = 'android' | 'ios'
 export interface Order {
@@ -13,7 +13,7 @@ export interface Order {
   price:number
   license:string
   version_id:string
-  state:'pending'|'closing'|'closed'|'paid'|'refunding'|'refunded'
+  state:'review'|'support'|'pending'|'closing'|'closed'|'paid'|'refunding'|'refunded'
   trade:string|null
 }
 
@@ -25,7 +25,7 @@ export function orderBook(db:PGlite) {
         "SELECT * FROM versions WHERE product=$1 AND state='preview' FOR UPDATE",[product])).rows[0]
       if(!current) throw new Problem(409,'该资料已下架')
       const existing=(await tx.query<Order>(
-        "SELECT * FROM orders WHERE buyer=$1 AND product=$2 AND state NOT IN ('closed','refunded')",
+        "SELECT * FROM orders WHERE buyer=$1 AND product=$2 AND (needs_review OR state NOT IN ('closed','refunded')) ORDER BY needs_review DESC",
         [buyer,product])).rows[0]
       if(existing){
         if(existing.state==='pending' && existing.platform===platform) return existing
@@ -51,7 +51,14 @@ export function orderBook(db:PGlite) {
   }
   async function unsettled(){
     return (await db.query<Order>(
-      "SELECT * FROM orders WHERE state IN ('pending','closing','refunding') ORDER BY created_at")).rows
+      `SELECT o.id,o.buyer,o.product,o.platform,o.price,o.license,o.version_id,o.trade,
+         CASE WHEN o.needs_review THEN 'review'
+              WHEN o.state='paid' AND v.state='blocked' THEN 'support'
+              ELSE o.state END AS state
+       FROM orders o JOIN versions v ON v.id=o.version_id
+       WHERE o.needs_review OR o.state IN ('pending','closing','refunding')
+          OR (o.state='paid' AND v.state='blocked') ORDER BY o.created_at`)).rows
   }
-  return {checkout,requestClose,canRead,unsettled,applyVerified:applyEvent.bind(null,db)}
+  return {checkout,requestClose,canRead,unsettled,applyVerified:(event:VerifiedEvent)=>applyEvent(db,event),
+    applyQuery:(event:VerifiedEvent)=>applyEvent(db,event,true)}
 }
