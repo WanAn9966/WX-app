@@ -15,6 +15,6 @@
     "api/src/**/*.ts",
     "web/**/*.vue",
     "web/**/*.ts",
-    "tests/catalog-api.test.ts", "tests/orders.test.ts", "tests/downloads.test.ts", "tests/channel.test.ts", "tests/demo.ts"
+    "tests/catalog-api.test.ts", "tests/orders.test.ts", "tests/downloads.test.ts", "tests/channel.test.ts", "tests/demo.ts", "tests/backup.test.ts"
   ]
 }

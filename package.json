@@ -9,6 +9,8 @@
     "build": "vite build web --config web/vite.config.ts",
     "demo:orders": "npm run build && tsx tests/demo.ts",
     "test:browser": "npm run build && playwright test",
+    "backup": "tsx api/src/maintenance.ts backup",
+    "restore": "tsx api/src/maintenance.ts restore",
     "admin": "npm run build && tsx api/src/start.ts"
   },
   "devDependencies": {

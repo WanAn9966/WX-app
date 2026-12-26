@@ -1,0 +1,15 @@
+**
+!package.json
+!package-lock.json
+!api/
+!api/src/
+!api/src/*.ts
+!api/db/
+!api/db/*.sql
+!web/
+!web/index.html
+!web/vite.config.ts
+!web/src/
+!web/src/*.vue
+!web/src/*.ts
+!web/src/*.css

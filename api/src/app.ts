@@ -2,9 +2,8 @@ import {registerOrders,type Identify} from './channel'
 import {registerDownloads} from './downloads'
 import Fastify from 'fastify'
 import fastifyStatic from '@fastify/static'
-import { PGlite } from '@electric-sql/pglite'
+import {openStore} from './database'
 import { join, resolve } from 'node:path'
-import { mkdir, readFile } from 'node:fs/promises'
 import type { Readable } from 'node:stream'
 import { catalog } from './catalog'
 import { identity } from './identity'
@@ -12,15 +11,10 @@ import { Problem } from './error'
 
 export async function createApp({root,password,web=false,identify}:{root:string;password:string;web?:boolean;identify?:Identify}) {
   const dir=join(root,'objects')
-  await mkdir(dir,{recursive:true,mode:0o700})
-  const db = await PGlite.create(join(root,'db'))
-  await db.exec(await readFile(resolve('api/db/001_catalog.sql'),'utf8'))
-  await db.exec(await readFile(resolve('api/db/002_orders.sql'),'utf8'))
-  await db.exec(await readFile(resolve('api/db/003_sessions.sql'),'utf8'))
-  await db.exec("UPDATE downloads SET state='interrupted' WHERE state='sending'")
+  const {db,close}=await openStore(root)
   const items = catalog(db,dir)
   const app = Fastify({bodyLimit:65536})
-  app.addHook('onClose',async()=>db.close())
+  app.addHook('onClose',close)
   app.setErrorHandler((err:Error & {statusCode?:number},_,reply)=>{
     if (err instanceof Problem) return reply.code(err.statusCode).send({message:err.message})
     if (err.statusCode && err.statusCode<500) return reply.code(err.statusCode).send({message:'请求格式不正确'})
