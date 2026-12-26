@@ -7,6 +7,8 @@
     "typecheck": "tsc -p mini && vue-tsc --noEmit -p tsconfig.json",
     "test": "npm run typecheck && npm run test:unit",
     "build": "vite build web --config web/vite.config.ts",
+    "demo:orders": "npm run build && tsx tests/demo.ts",
+    "test:browser": "npm run build && playwright test",
     "admin": "npm run build && tsx api/src/start.ts"
   },
   "devDependencies": {
@@ -15,6 +17,7 @@
     "@vitejs/plugin-vue": "6.1.2",
     "fflate": "0.8.4",
     "miniprogram-api-typings": "5.3.2",
+    "playwright": "^1.65.1",
     "tsx": "4.23.16",
     "typescript": "5.9.3",
     "vite": "7.3.8",

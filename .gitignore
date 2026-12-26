@@ -7,3 +7,5 @@ coverage/
 .env
 .env.*
 .study-store/
+test-results/
+playwright-report/

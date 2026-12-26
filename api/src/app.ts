@@ -1,3 +1,4 @@
+import {registerOrders,type Identify} from './channel'
 import {registerDownloads} from './downloads'
 import Fastify from 'fastify'
 import fastifyStatic from '@fastify/static'
@@ -9,7 +10,7 @@ import { catalog } from './catalog'
 import { identity } from './identity'
 import { Problem } from './error'
 
-export async function createApp({root,password,web=false}:{root:string;password:string;web?:boolean}) {
+export async function createApp({root,password,web=false,identify}:{root:string;password:string;web?:boolean;identify?:Identify}) {
   const dir=join(root,'objects')
   await mkdir(dir,{recursive:true,mode:0o700})
   const db = await PGlite.create(join(root,'db'))
@@ -28,6 +29,7 @@ export async function createApp({root,password,web=false}:{root:string;password:
   })
   identity(app,password)
   registerDownloads(app,db,items)
+  registerOrders(app,db,identify)
   app.get('/catalog',()=>items.visible())
   app.get('/owner/items',()=>items.list())
   app.post<{Body:Parameters<typeof items.create>[0]}>('/owner/drafts',async (req,reply)=>{

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {computed,onMounted,ref} from 'vue'
 import {ArrowLeft,ArrowRight,BookOpen,Check,ChevronRight,CloudUpload,FileArchive,FileText,Layers,LogOut,Monitor,Plus,Search,ShieldCheck,X} from 'lucide-vue-next'
+import Orders from './Orders.vue'
+import type {OrderRow} from '../../api/src/channel'
 import Authorize from './Authorize.vue'
 import type {Version} from '../../api/src/catalog'
 
@@ -18,8 +20,13 @@ const fresh = ():Version['meta']=>({
   title:'',kind:'project',priceFen:0,tags:[],version:'1.0',audience:'',description:'',
   contents:'',environment:'',license:'',contact:'',preview:'',approved:false
 })
-const screen=ref<'login'|'list'|'editor'>('login')
+const screen=ref<'orders'|'login'|'list'|'editor'>('login')
 const password=ref(''), busy=ref(false), error=ref(''), note=ref('')
+const orders=ref<OrderRow[]>([])
+async function showOrders(){
+  orders.value=await request('/owner/orders')
+  screen.value='orders'
+}
 const rows=ref<Version[]>([]), id=ref(''), parent=ref('')
 const query=ref(''), filter=ref('all')
 const meta=ref(fresh()), amount=ref(''), tags=ref(''), reason=ref('')
@@ -40,7 +47,7 @@ async function request(url:string,body?:object){
   const res=await fetch(url,options)
   const data=await res.json()
   if(!res.ok){
-    if(res.status===403 && url!=='/login') {screen.value='login'; rows.value=[]; selected.value=undefined}
+    if(res.status===403 && url!=='/login') {screen.value='login'; rows.value=[]; orders.value=[]; selected.value=undefined}
     throw new Error(data.message)
   }
   return data
@@ -62,6 +69,7 @@ async function login(){
 async function logout(){
   await request('/logout',{})
   rows.value=[]
+  orders.value=[]
   selected.value=undefined
   screen.value='login'
 }
@@ -159,9 +167,11 @@ async function action(type:string){
         <button class="primary" :disabled="busy">进入工作台<ArrowRight/></button>
         <small><ShieldCheck/>文件与数据保存在这台电脑</small>
       </form>
+      <Orders v-else-if="screen==='orders'" key="orders" :rows="orders" :busy="busy" @back="back" @refresh="run(showOrders)"/>
       <section v-else-if="screen==='list'" key="list">
         <div class="titlebar"><div><h1>资料管理</h1><p>管理原件和版本，展示仅在本机生效。</p></div>
-          <button class="primary" @click="edit()"><Plus/>新建商品</button>
+          <div class="line"><button class="secondary" :disabled="busy" @click="run(showOrders)">订单管理</button>
+            <button class="primary" :disabled="busy" @click="edit()"><Plus/>新建商品</button></div>
         </div>
         <div class="card catalog">
           <div class="tools"><nav><button class="plain" :class="{active:filter==='all'}" @click="filter='all'">全部 {{rows.length}}</button>
