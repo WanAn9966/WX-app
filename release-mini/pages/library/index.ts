@@ -1,10 +1,10 @@
-import {message,Order,orders,unsettled,update} from '../../client'
+import {message,Order,orders,statuses,unsettled,update} from '../../client'
 
 Page({
-  data:{items:[] as Order[],busy:false,error:'',pending:false},
+  data:{items:[] as Order[],busy:false,error:'',pending:false,support:false,statuses},
   async onShow(){
     if(this.data.busy)return
-    this.setData({busy:true,error:'',items:[],pending:false})
+    this.setData({busy:true,error:'',items:[],pending:false,support:false})
     try{
       let rows=await orders()
       const pending=rows.filter(unsettled)
@@ -14,7 +14,11 @@ Page({
         if(checked.some((res,i)=>res.status==='rejected'&&rows.some(row=>row.id===pending[i].id&&unsettled(row))))
           this.setData({error:'有订单尚未核实，请稍后刷新'})
       }
-      this.setData({items:rows.filter(row=>row.readable),pending:rows.some(unsettled)})
+      this.setData({
+        items:rows.filter(row=>row.readable),
+        pending:rows.some(row=>!row.readable&&unsettled(row)),
+        support:rows.some(row=>row.state==='support')
+      })
     }catch(error){this.setData({error:message(error)})}
     finally{this.setData({busy:false})}
   },

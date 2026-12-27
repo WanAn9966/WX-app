@@ -1,0 +1,9 @@
+.summary{align-items:flex-start;gap:12px}
+.meta{margin-top:4px;flex-wrap:wrap;gap:4px 12px;font-size:14px;color:#475a76}
+.state{color:#14213a;font-weight:600}
+.fact{margin-top:8px}
+.filename,.order-id{word-break:break-all}
+.reference{margin-top:12px;padding-top:8px;border-top:1px solid #d6dfed}
+.order-id{font-family:monospace;font-size:14px}
+.controls{gap:0 12px;margin-top:4px}
+.primary{margin-top:8px;width:100%}

@@ -1,0 +1,3 @@
+.filename{word-break:break-all}
+.version{font-size:14px;color:#475a76;margin:4px 0 8px}
+.mark{margin-left:16px;flex-shrink:0}

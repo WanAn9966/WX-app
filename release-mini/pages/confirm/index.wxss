@@ -1,0 +1,9 @@
+.version{margin:6px 0;color:#475a76;font-size:14px}
+.filename,.address{word-break:break-all}
+.panel{margin-top:24px}
+.primary,.secondary,.link{width:100%}
+.link{margin-top:8px}
+.pin-label{display:block;margin-bottom:6px;font-size:14px;font-weight:600}
+.pin{height:48px;padding:0 12px;border:1px solid #d6dfed;border-radius:10px;background:#fff;color:#1747ce;font-size:24px;font-family:monospace;font-weight:700;letter-spacing:5px;text-align:center}
+.pin.invalid{border-color:#b12727}
+.pin:focus{border-color:#2456e6}

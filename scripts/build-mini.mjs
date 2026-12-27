@@ -30,7 +30,10 @@ export function buildMini(out,env){
         compilerOptions:{target:ts.ScriptTarget.ES2019,module:ts.ModuleKind.CommonJS}
       })
       writeFileSync(join(stage,path+'.js'),outputText)
-      if(path!=='client')for(const ext of ['.json','.wxml'])copy(path+ext)
+      if(path!=='client'){
+        for(const ext of ['.json','.wxml'])copy(path+ext)
+        if(existsSync(join(root,path+'.wxss')))copy(path+'.wxss')
+      }
     }
     if(existsSync(out)){
       const project=JSON.parse(readFileSync(join(out,'project.config.json'),'utf8'))

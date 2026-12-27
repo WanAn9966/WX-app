@@ -1,24 +1,31 @@
 <view class="page">
   <view class="row spread">
-    <view class="headline">我的资料</view>
+    <view class="headline">已购资料</view>
     <button class="link" bindtap="orders">全部订单</button>
   </view>
-  <view wx:if="{{error}}" class="error">{{error}}</view>
-  <view wx:if="{{busy}}" class="empty">正在读取订单</view>
+  <view wx:if="{{busy}}" class="empty">正在核对订单和下载权限</view>
   <block wx:else>
-    <view wx:if="{{pending}}" class="panel">有订单正在确认，请勿重复支付</view>
+    <view wx:if="{{error}}" class="error entering" aria-role="alert">{{error}}</view>
+    <view wx:if="{{pending || support}}" class="panel">
+      <view wx:if="{{pending}}">有订单正在核对，请勿重复支付</view>
+      <view wx:if="{{support}}">有原件暂不可下载</view>
+      <view class="muted">在「全部订单」查看原因和售后联系方式</view>
+    </view>
+    <view wx:if="{{items.length}}" class="muted">选择已购版本，用小程序扫码后在电脑下载原件</view>
     <button class="product row" wx:for="{{items}}" wx:key="id" data-id="{{item.id}}" bindtap="download">
       <view class="grow">
         <view class="title">{{item.title}}</view>
-        <view class="muted">v{{item.version}} · {{item.filename}}</view>
+        <view class="muted filename">{{item.filename}}</view>
+        <view class="version">已购 v{{item.version}}<text wx:if="{{item.state!=='paid'}}"> · {{statuses[item.state]}}</text></view>
         <view class="link">电脑下载</view>
       </view>
-      <image class="mark" src="/assets/MonitorCheck.png"/>
+      <image class="mark" src="/assets/MonitorCheck.png" aria-hidden="true"/>
     </button>
-    <view wx:if="{{!(items.length || error)}}" class="empty">
-      <image src="/assets/BookMarked-on.png"/><view class="title">暂无可下载的资料</view>
+    <view wx:if="{{!(items.length || pending || support || error)}}" class="empty">
+      <image src="/assets/BookMarked-on.png" aria-hidden="true"/>
+      <view class="title">暂无可下载的资料</view>
       <button class="primary" bindtap="shop">逛逛商店</button>
     </view>
-    <button class="link space" bindtap="onShow">刷新订单</button>
+    <button class="link space" bindtap="onShow">{{error?'重新核对订单':'刷新订单'}}</button>
   </block>
 </view>

@@ -1,36 +1,44 @@
 import {account,message,Order,orders,pickup} from '../../client'
 
 Page({
-  data:{pickup,order:null as Order|null,session:'',busy:false,done:false,error:''},
+  data:{pickup,order:null as Order|null,session:'',busy:false,done:false,error:'',copyState:''},
   async onLoad({id}){
     try{
-      const order=(await orders()).find(row=>row.id===id&&row.readable)
-      if(!order)throw new Error('此订单暂无下载权限，请核对订单记录')
+      const order=(await orders()).find(row=>row.id===id)
+      if(!order)throw new Error('找不到这笔订单，请核对购买时使用的微信账号')
+      if(!order.readable)throw new Error(order.reason?order.reason:'此订单暂无下载权限，请到全部订单核对状态')
       this.setData({order})
     }catch(error){this.setData({error:message(error)})}
   },
-  copy(){wx.setClipboardData({data:pickup})},
+  copy(){
+    wx.setClipboardData({
+      data:pickup,
+      success:()=>this.setData({copyState:'copied'}),
+      fail:()=>this.setData({copyState:'failed'})
+    })
+  },
   scan(){
-    if(!this.data.order||this.data.busy)return
-    this.setData({session:'',error:'',busy:true})
+    if(!this.data.order||this.data.busy||this.data.session||this.data.done)return
+    this.setData({error:'',busy:true,copyState:''})
     wx.scanCode({scanType:['qrCode'],success:res=>{
       const match=/^zhizhan:([0-9a-f]{32})$/.exec(res.result)
       if(match)this.setData({session:match[1],busy:false})
-      else this.setData({error:'请扫描知栈电脑下载页的二维码',busy:false})
+      else this.setData({error:'请扫描程序员藏宝阁电脑下载页的二维码',busy:false})
     },fail:()=>this.setData({error:'未识别二维码，请重新扫描',busy:false})})
   },
-  cancel(){this.setData({session:'',error:''})},
+  cancel(){if(!this.data.busy)this.setData({session:'',error:''})},
+  editCode(){if(this.data.session&&this.data.error)this.setData({error:''})},
   async authorize(e:{detail:{value:{code:string}}}){
-    const {order,session,busy}=this.data
-    if(!order||!session||busy)return
+    const {order,session,busy,done}=this.data
+    if(!order||!session||busy||done)return
     const code=e.detail.value.code
     if(!/^\d{4}$/.test(code))return this.setData({error:'请输入电脑显示的四位校验码'})
     this.setData({busy:true,error:''})
     try{
       const result=await account<{ok:boolean}>('/me/downloads/'+session+'/confirm',{order:order.id,code})
-      if(!result.ok)throw new Error('授权未完成，请查看电脑端状态')
+      if(!result.ok)throw new Error('未能确认授权结果')
       this.setData({session:'',done:true})
-    }catch(error){this.setData({session:'',error:message(error)+'，请核对电脑端状态后重试'})}
+    }catch(error){this.setData({session:'',error:message(error)+'。请先查看原浏览器，若未授权，刷新二维码后重新扫码'})}
     finally{this.setData({busy:false})}
   },
   back(){wx.switchTab({url:'/pages/library/index'})}
