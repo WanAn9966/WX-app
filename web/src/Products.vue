@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,onMounted,ref} from 'vue'
-import {ArrowLeft,ArrowRight,BookOpen,Check,ChevronRight,CloudUpload,FileArchive,FileText,Layers,LogOut,Monitor,Plus,Search,ShieldCheck,X} from 'lucide-vue-next'
+import {ArrowLeft,ArrowRight,Check,Circle,CodeXml,Eye,EyeOff,ChevronRight,CloudUpload,FileArchive,FileText,Layers,LogOut,Monitor,Plus,Search,ShieldCheck,SquarePen,PackageOpen,X} from 'lucide-vue-next'
 import Orders from './Orders.vue'
 import type {OrderRow} from '../../api/src/channel'
 import Authorize from './Authorize.vue'
@@ -16,10 +16,23 @@ const fields = [
   ['license','使用许可','说明允许的使用范围'],
   ['contact','售后联系方式','填写可公开的售后联系渠道']
 ] as const
+const previewFields=fields.filter(([key])=>key!=='license'&&key!=='environment')
 const fresh = ():Version['meta']=>({
   title:'',kind:'project',priceFen:0,tags:[],version:'1.0',audience:'',description:'',
   contents:'',environment:'',license:'',contact:'',preview:'',approved:false
 })
+const passwordField=ref<HTMLInputElement>(), reveal=ref(false)
+let previousControl:HTMLElement|null=null
+function dismiss(){
+  error.value=note.value=''
+  if(screen.value==='login')passwordField.value?.focus()
+  else if(previousControl?.isConnected&&!previousControl.matches(':disabled'))previousControl.focus()
+  else document.querySelector<HTMLElement>('main h1')?.focus()
+}
+function focusScreen(el:Element){
+  if(document.activeElement!==document.body)return
+  el.querySelector<HTMLElement>('h1')?.focus()
+}
 const screen=ref<'orders'|'login'|'list'|'editor'>('login')
 const password=ref(''), busy=ref(false), error=ref(''), note=ref('')
 type Config={external:boolean;configured:boolean;sales:boolean;approvals?:{versionId:string;kind:string;priceFen:number;platforms:string[]}[]}
@@ -51,8 +64,15 @@ const shown=computed(()=>rows.value.filter(row=> (filter.value==='all'||row.stat
 const price=(fen:number)=>(fen/100).toFixed(2)
 const size=(n:number)=>n<1000000?Math.ceil(n/1000)+' KB':(n/1000000).toFixed(1)+' MB'
 const replacementMissing=computed(()=>invalidFile.value||!!current.value?.pending&&!selected.value)
-const steps=computed(()=>[!!meta.value.title.trim(),!replacementMissing.value&&!!(selected.value||current.value?.file),!!meta.value.preview.trim(),meta.value.approved])
-const chosenName=computed(()=>selected.value?.name ?? current.value?.file?.filename)
+const steps=computed(()=>[
+  {label:'标题与版本',done:!!meta.value.title.trim()&&!!meta.value.version.trim()},
+  {label:'有效售价',done:validPrice.value},
+  {label:'交付原件',done:!replacementMissing.value&&!!(selected.value||current.value?.file)},
+  {label:'文字样例',done:!!meta.value.preview.trim()},
+  {label:'公开说明',done:fields.every(([key])=>meta.value[key].trim())},
+  {label:'授权确认',done:meta.value.approved}
+])
+const chosenName=computed(()=>!locked.value&&selected.value?selected.value.name:current.value?.file?.filename)
 
 function discardStaleEdit(){
   selected.value=undefined
@@ -76,6 +96,7 @@ async function request(url:string,body?:object){
 }
 async function run(task:()=>Promise<void>){
   if(busy.value)return
+  previousControl=document.activeElement instanceof HTMLElement?document.activeElement:null
   busy.value=true
   error.value=note.value=''
   try {await task()} catch(e){error.value=e instanceof Error?e.message:'操作失败，请检查本机服务'}
@@ -83,6 +104,7 @@ async function run(task:()=>Promise<void>){
 }
 async function refresh(){ rows.value=await request('/owner/items') }
 async function login(){
+  reveal.value=false
   await request('/login',{password:password.value})
   password.value=''
   config.value=await request('/owner/release')
@@ -125,6 +147,7 @@ function choose(event:Event){
   const input=event.target as HTMLInputElement
   selected.value=undefined
   error.value=note.value=''
+  previousControl=input
   const file=input.files?.[0]
   if(!file)return
   if(!/\.(zip|pdf)$/i.test(file.name)||!file.size||file.size>200000000){
@@ -183,7 +206,7 @@ async function save(preview:boolean){
     throw new Error('草稿已更新，请重新打开后核对')
   }
   if(preview)await action('preview')
-  else note.value='草稿已保存在本机'
+  else note.value='草稿已保存在本机工作台，尚未发布'
 }
 async function action(type:string){
   if(!current.value)throw new Error('请刷新页面后重新打开商品')
@@ -204,45 +227,51 @@ async function action(type:string){
 </script>
 
 <template>
-  <header><div class="wrap head"><div class="brand"><i><Layers/></i>知栈</div><span class="divider"></span>店主工作台
-    <span class="local"><Monitor/>{{config?.external?'店主管理':'仅本机'}}</span>
+  <header><div class="wrap head"><div class="brand"><i><Layers/></i>程序员藏宝阁</div><span class="divider"></span><span class="head-context">店主工作台</span>
+    <span class="local"><ShieldCheck aria-hidden="true"/>{{screen==='login'?'私有访问':config?.external?'店主管理':'仅本机'}}</span>
     <button v-if="screen!=='login'" class="plain" :disabled="busy" @click="run(logout)"><LogOut/>退出</button>
   </div></header>
   <main class="wrap">
-    <Transition name="switch" mode="out-in">
+    <Transition name="switch" mode="out-in" @after-enter="focusScreen">
       <form v-if="screen==='login'" class="login card" @submit.prevent="run(login)">
-        <i class="mark"><Layers/></i>
-        <h1>登录知栈</h1><p>输入启动服务时终端显示的本机口令</p>
-        <label>店主口令<input type="password" required v-model="password" placeholder="本次启动的登录口令" autocomplete="current-password"></label>
-        <button class="primary" :disabled="busy">进入工作台<ArrowRight/></button>
-        <small><ShieldCheck/>文件与数据保存在这台电脑</small>
+        <div class="folder" aria-hidden="true"><span><FileText/></span><span><CodeXml/></span><i><Layers/></i></div>
+        <h1 tabindex="-1">店主登录</h1>
+        <p>使用服务启动时生成的口令，管理资料和订单。</p>
+        <label for="owner-password">店主口令</label>
+        <div class="secret">
+          <input id="owner-password" ref="passwordField" :type="reveal?'text':'password'" required v-model="password" placeholder="本次启动的登录口令" autocomplete="current-password">
+          <button type="button" class="plain" :aria-label="reveal?'隐藏口令':'显示口令'" @click="reveal=!reveal"><EyeOff v-if="reveal"/><Eye v-else/></button>
+        </div>
+        <button class="primary" :disabled="busy">{{busy?'正在登录':'进入工作台'}}<ArrowRight/></button>
+        <small><ShieldCheck/>仅限店主使用，请勿分享口令</small>
       </form>
       <Orders :configured="config?.configured===true" @sync="order=>run(()=>syncOrder(order))" v-else-if="screen==='orders'" key="orders" :rows="orders" :busy="busy" @back="back" @refresh="run(showOrders)"/>
-      <section v-else-if="screen==='list'" key="list">
-        <div class="titlebar"><div><h1>资料管理</h1><p>{{config?.external?'本机预览后，可单独发布已核准的版本。':'管理原件和版本，展示仅在本机生效。'}}</p></div>
+      <section v-else-if="screen==='list'" key="list" class="listing">
+        <div class="titlebar"><div><h1 tabindex="-1">资料管理</h1><p>{{config?.external?'本机预览后，可单独发布已核准的版本。':'当前仅供店主预览，资料不会同步到小程序。'}}</p></div>
           <div class="line"><button class="secondary" :disabled="busy" @click="run(showOrders)">订单管理</button>
             <button class="primary" :disabled="busy" @click="edit()"><Plus/>新建商品</button></div>
         </div>
         <div class="card catalog">
-          <div class="tools"><nav><button class="plain" :class="{active:filter==='all'}" @click="filter='all'">全部 {{rows.length}}</button>
-            <button v-for="(name,key) in labels" :key="key" class="plain" :class="{active:filter===key}" @click="filter=key">{{name}}</button>
+          <div class="tools"><nav aria-label="按版本状态筛选"><button class="plain" :aria-pressed="filter==='all'" :class="{active:filter==='all'}" @click="filter='all'">全部 {{rows.length}}</button>
+            <button v-for="(name,key) in labels" :key="key" class="plain" :aria-pressed="filter===key" :class="{active:filter===key}" @click="filter=key">{{name}}</button>
           </nav><label class="search"><Search/><input aria-label="搜索" placeholder="搜索标题或技术标签" v-model="query"></label></div>
-          <div v-if="!shown.length" class="empty"><i class="mark"><BookOpen/></i>
-            <h2>{{rows.length?'没有符合条件的版本':'上架你的第一份资料'}}</h2>
-            <p>{{rows.length?'更换关键词或查看全部状态':'准备一个 ZIP 或 PDF，再写一段给买家看的样例。'}}</p>
+          <div v-if="!shown.length" class="empty"><i v-if="rows.length" class="mark"><Search/></i>
+            <div v-else class="folder" aria-hidden="true"><span><FileText/></span><span><CodeXml/></span><i><Layers/></i></div>
+            <h2>{{rows.length?'没有符合条件的版本':'添加第一份资料'}}</h2>
+            <p>{{rows.length?'更换关键词或查看全部状态':'上传 ZIP 或 PDF，填写环境、许可和文字样例。'}}</p>
             <button v-if="rows.length" @click="query='';filter='all'">清除筛选</button>
             <button v-else class="secondary" :disabled="busy" @click="edit()"><Plus/>创建草稿</button>
           </div>
           <template v-else>
-            <div class="data heading"><span>商品与原件</span><span>分类</span><span>版本</span><span>售价</span><span>状态</span></div>
+            <div class="data heading"><span>商品与原件</span><span>环境与许可</span><span>版本</span><span>售价</span><span>状态</span></div>
             <TransitionGroup name="switch">
               <button class="data record" v-for="row in shown" :key="row.id" :disabled="busy" @click="edit(row)">
                 <span class="product"><i :class="{pdf:row.file?.filename.toLowerCase().endsWith('.pdf')}"><FileText v-if="row.file?.filename.toLowerCase().endsWith('.pdf')"/><FileArchive v-else/></i>
-                  <span><b>{{row.meta.title}}</b><small>{{row.file?row.file.filename+'　'+size(row.file.bytes):'待上传原件'}}</small></span>
+                  <span><b>{{row.meta.title}}</b><small>{{kinds[row.meta.kind]}} · {{row.file?row.file.filename+' · '+size(row.file.bytes):'待上传原件'}}</small></span>
                 </span>
-                <span class="kind">{{kinds[row.meta.kind]}}</span>
+                <span class="requirements"><span>{{row.meta.environment || '未填环境'}}</span><small>{{row.meta.license || '未填许可'}}</small></span>
                 <span>{{row.meta.version?'v'+row.meta.version:'未填版本'}}</span>
-                <b>¥{{price(row.meta.priceFen)}}</b>
+                <b class="amount">¥{{price(row.meta.priceFen)}}</b>
                 <span><em :class="row.state">{{stateName(row)}}</em></span><ChevronRight/>
               </button>
             </TransitionGroup>
@@ -251,12 +280,12 @@ async function action(type:string){
       </section>
       <section v-else key="editor">
         <button class="plain back" :disabled="busy" @click="back"><ArrowLeft/>资料管理</button>
-        <div class="titlebar"><h1>{{locked?'版本详情':parent?'新建版本':id?'编辑草稿':'新建商品'}}</h1>
+        <div class="titlebar"><h1 tabindex="-1">{{locked?'版本详情':parent?'新建版本':id?'编辑草稿':'新建商品'}}</h1>
           <em v-if="current" :class="current.state">{{stateName(current)}}</em>
         </div>
         <fieldset :disabled="busy" class="layout">
           <div class="card form">
-            <h2>商品信息</h2>
+            <h2><SquarePen/>商品信息</h2>
             <label>商品标题<input v-model="meta.title" :readonly="locked" maxlength="70" placeholder="例如 Java 高频面试题集"></label>
             <div class="pair">
               <label>分类<select v-model="meta.kind" :disabled="locked"><option v-for="(name,key) in kinds" :key="key" :value="key">{{name}}</option></select></label>
@@ -266,12 +295,14 @@ async function action(type:string){
               <label v-if="!locked">技术标签（选填）<input v-model="tags" placeholder="用逗号分隔"></label>
               <button v-else class="secondary" @click="run(()=>action('price'))">保存新售价</button>
             </div>
-            <h2>交付原件</h2>
-            <label v-if="!locked" class="upload">
+            <h2><PackageOpen/>交付原件</h2>
+            <label v-if="!locked" class="upload" :class="{invalid:invalidFile}">
               <CloudUpload/><b>{{chosenName || '选择 ZIP 或 PDF 文件'}}</b>
-              <small>单个文件不超过 200 MB，保存时上传至本机</small>
-              <input type="file" aria-label="选择原件" ref="fileInput" accept=".pdf,.zip" @change="choose">
+              <small v-if="selected">{{size(selected.size)}} · 保存时上传并校验</small>
+              <small v-else>单个文件不超过 200 MB，保存时上传并校验</small>
+              <input type="file" :aria-invalid="invalidFile" aria-label="选择原件" ref="fileInput" accept=".pdf,.zip" @change="choose">
             </label>
+            <p v-if="invalidFile && !locked" class="field-error">请选择非空且不超过 200 MB 的 ZIP 或 PDF</p>
             <p v-if="current?.pending" role="alert">替换原件尚未完成，请重新选择文件后保存。原文件不会随新说明展示。</p>
             <div v-if="current?.file" class="details">
               <b>{{current.file.filename}}</b>　{{size(current.file.bytes)}}
@@ -283,28 +314,37 @@ async function action(type:string){
                 <button class="secondary" :disabled="!selected" @click="run(()=>action('restore'))">核对并恢复</button>
               </details>
             </div>
-            <h2>公开介绍</h2>
+            <h2><FileText/>公开介绍</h2>
             <label>文字样例<textarea v-model="meta.preview" :readonly="locked" maxlength="4000" placeholder="只填写允许公开的节选，不要粘贴原件地址"></textarea></label>
             <label v-for="[key,label,hint] in fields" :key="key">{{label}}<input v-model="meta[key]" :readonly="locked" :placeholder="hint" maxlength="4000"></label>
             <label class="check"><input type="checkbox" v-model="meta.approved" :disabled="locked">我已确认有权销售，文件不含密钥和个人隐私</label>
           </div>
           <aside>
-            <div class="card previewCard">
+            <section class="card previewCard" aria-label="买家视图预览">
               <div class="line"><b>买家视图预览</b><Monitor/></div>
-              <div class="cover"><Layers/><span>{{kinds[meta.kind]}}</span></div>
-              <h2>{{meta.title || '未命名商品'}}</h2>
-              <strong>{{amount?'¥'+amount:'待定价'}}</strong>
-              <p>{{meta.audience}}</p>
-              <div class="excerpt">{{meta.preview || '填写样例后在这里预览'}}</div>
-              <details><summary>查看交付与使用说明</summary>
-                <p>{{chosenName}}　{{meta.version}}</p>
-                <p v-for="[key,label] in fields" :key="key">{{label}}　{{meta[key]}}</p>
+              <div class="preview-main">
+                <i><FileText v-if="chosenName?.toLowerCase().endsWith('.pdf')"/><FileArchive v-else/></i>
+                <div><small>{{kinds[meta.kind]}}<template v-if="meta.version.trim()"> · v{{meta.version}}</template></small>
+                  <h2>{{meta.title || '未命名商品'}}</h2>
+                  <strong>{{validPrice?'¥'+price(fen()):'待定价'}}</strong>
+                </div>
+              </div>
+              <dl>
+                <dt>环境</dt><dd>{{meta.environment || '待填写'}}</dd>
+                <dt>许可</dt><dd>{{meta.license || '待填写'}}</dd>
+              </dl>
+              <details><summary>查看样例与交付说明</summary>
+                <div class="excerpt">{{meta.preview || '尚未填写文字样例'}}</div>
+                <p>{{chosenName || '未选择原件'}}</p>
+                <p v-for="[key,label] in previewFields" :key="key"><b>{{label}}</b>　{{meta[key]}}</p>
               </details>
-            </div>
+            </section>
             <div class="card actions">
               <template v-if="!locked">
-                <div class="line"><b>上架准备</b><small>仅本机展示</small></div>
-                <span v-for="(title,i) in ['商品标题','交付原件','文字样例','授权确认']" :key="title" :class="{checked:steps[i]}"><Check/>{{title}}</span>
+                <div class="line"><b>展示前核对</b><small>已填 {{steps.filter(s=>s.done).length}} / {{steps.length}}</small></div>
+                <span v-for="step in steps" :key="step.label" :class="{checked:step.done}">
+                  <Check v-if="step.done" aria-hidden="true"/><Circle v-else aria-hidden="true"/><span class="sr-only">{{step.done?'已填':'待填'}}</span>{{step.label}}
+                </span>
                 <button class="primary" :disabled="replacementMissing" @click="run(()=>save(true))">保存并在本机展示</button>
                 <button class="secondary" @click="run(()=>save(false))">保存草稿</button>
               </template>
@@ -326,6 +366,7 @@ async function action(type:string){
                 <p v-if="current.state==='offline'">{{current.reason}}</p>
                 <button class="secondary" v-if="current.state==='offline'" @click="run(()=>action('preview'))">恢复本机展示</button>
                 <template v-if="current.state!=='blocked'">
+                  <p class="risk">停发后，已购用户也无法下载此版本。</p>
                   <label>紧急停发原因（买家可见）<input v-model="reason" placeholder="例如发现敏感信息"></label>
                   <button class="danger" :disabled="!reason.trim()" @click="run(()=>action('block'))">停发此版本</button>
                 </template>
@@ -336,6 +377,6 @@ async function action(type:string){
         </fieldset>
       </section>
     </Transition>
-    <Transition name="switch"><div v-if="error || note" class="notice" :class="{error}" role="status">{{error || note}}<button class="plain" @click="error='';note=''"><X/></button></div></Transition>
+    <Transition name="switch"><div v-if="error || note" class="notice" :class="{error}" role="status">{{error || note}}<button class="plain" aria-label="关闭通知" @click="dismiss"><X/></button></div></Transition>
   </main>
 </template>

@@ -3,7 +3,7 @@ import {computed,onMounted,onUnmounted,ref} from 'vue'
 import {Layers,RefreshCw,Download,ShieldCheck,ChevronDown} from 'lucide-vue-next'
 import QRCode from 'qrcode'
 
-defineProps<{external?:boolean}>()
+const props=defineProps<{external?:boolean}>()
 const id=ref(''),code=ref(''),qr=ref(''),message=ref('')
 const file=ref<{filename:string;bytes:number}>()
 const size=(n:number)=>n<1000000?Math.ceil(n/1000)+' KB':(n/1000000).toFixed(1)+' MB'
@@ -12,6 +12,13 @@ const left=computed(()=>Math.max(0,Math.ceil((expiry.value-now.value)/1000)))
 let timer:number
 let polling:string|undefined
 const path=()=>'/sessions/'+id.value
+function requestError(status:number,detail:string){
+  if(props.external){
+    if(status===409)return '原件暂不可用，请凭订单号联系店主'
+    if(status>=500)return '取件服务暂不可用，请刷新二维码后重试'
+  }
+  return detail
+}
 function stop(text:string,result:'error'|'cancelled'|'sent'='error'){
   state.value=result
   message.value=text
@@ -27,7 +34,7 @@ async function tick(){
     const res=await fetch(path())
     const data=await res.json()
     if(!active())return
-    if(!res.ok)return stop(data.message)
+    if(!res.ok)return stop(requestError(res.status,data.message))
     if(data.state==='ready'){
       if(!data.filename||!Number.isSafeInteger(data.bytes)||data.bytes<1)return stop('原件信息不完整，请联系店主')
       file.value={filename:data.filename,bytes:data.bytes}
@@ -56,10 +63,13 @@ async function refresh(){
 }
 async function cancel(){
   const current=id.value
-  stop('本次取件已取消','cancelled')
+  window.clearInterval(timer)
+  state.value='cancelling'
+  message.value='正在取消取件'
   try{
-    const res=await fetch(path()+'/cancel',{method:'POST'})
+    const res=await fetch(path()+'/cancel',{method:'POST',signal:AbortSignal.timeout(10000)})
     if(!res.ok)throw new Error()
+    if(current===id.value)stop('本次取件已取消','cancelled')
   }catch{if(current===id.value)stop('无法确认取消，请刷新二维码')}
 }
 async function take(){
@@ -68,7 +78,7 @@ async function take(){
   state.value='sending'
   try{
     const res=await fetch(path()+'/file',{method:'POST'})
-    if(!res.ok)return stop((await res.json()).message)
+    if(!res.ok)return stop(requestError(res.status,(await res.json()).message))
     const blob=await res.blob()
     if(blob.size!==file.value.bytes)return stop('传输中断，请重新授权')
     const link=document.createElement('a')
@@ -109,7 +119,7 @@ onUnmounted(()=>window.clearInterval(timer))
           <h2 v-else role="status">{{state==='loading'?'正在生成二维码':state==='sending'?'正在传输，请保持页面开启':message}}</h2>
         </div>
       </Transition>
-      <div class="controls" v-if="state!=='loading' && state!=='sending'">
+      <div class="controls" v-if="state!=='loading' && state!=='sending' && state!=='cancelling'">
         <button class="plain" v-if="state==='waiting'||state==='ready'" @click="cancel">取消取件</button>
         <button class="secondary" @click="refresh"><RefreshCw/>刷新二维码</button>
       </div>
@@ -122,12 +132,12 @@ onUnmounted(()=>window.clearInterval(timer))
 .pickup h1+p,.pickup .filename{margin:10px auto 0;max-width:25em;line-height:1.7;text-wrap:pretty}
 .pickup img{display:block;max-width:100%;height:auto;margin:20px auto 14px;border:1px solid var(--line);border-radius:14px}
 .verification,.controls,summary{display:flex;align-items:center;justify-content:center;gap:10px}
-.digits{font:700 24px Consolas,monospace;letter-spacing:5px;color:#1747ce}
+.digits{font:700 24px monospace;letter-spacing:5px;color:#1747ce}
 .controls{flex-wrap:wrap;border-top:1px solid var(--line);padding-top:16px;margin-top:16px}
 .primary{margin:20px auto 10px;min-width:180px}
 .approved{width:44px;height:44px;color:var(--blue);margin-bottom:10px}
 .filename{font-weight:600;color:#141e34;font-size:16px}
-.request{user-select:all;font-family:Consolas,monospace;color:#141e34}
+.request{user-select:all;font-family:monospace;color:#141e34}
 summary svg{transition:transform .18s}
 details[open] svg{transform:rotate(180deg)}
 [role=alert]{color:#b12727}

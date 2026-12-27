@@ -5,7 +5,7 @@ import type {OrderRow} from '../../api/src/channel'
 
 const props=defineProps<{rows:OrderRow[];busy:boolean;configured:boolean}>()
 defineEmits<{back:[];refresh:[];sync:[order:string]}>()
-const states={review:'待复核',support:'停发待售后',pending:'待支付',closing:'关单中',closed:'已关闭',paid:'已支付',refunding:'退款中',refunded:'已退款'}
+const states={review:'待复核',support:'暂不可下载',pending:'待支付',closing:'关单中',closed:'已关闭',paid:'已支付',refunding:'退款中',refunded:'已退款'}
 const events={paid:'支付确认',closed:'订单关闭',refunding:'申请退款',refunded:'退款到账',refund_failed:'退款失败'}
 const transfers={sending:'传输中',interrupted:'传输中断',finished:'传输完成'}
 const query=ref(''),state=ref('')
@@ -73,7 +73,7 @@ summary{color:inherit;overflow-wrap:anywhere}
 summary b,.info h2{font-size:15px}
 summary b+small{margin-left:5px}
 summary span small:last-child{display:block;margin-top:4px}
-summary code{user-select:all;font-family:Consolas,monospace}
+summary code{user-select:all;font-family:monospace}
 summary svg{color:var(--muted);transition:transform .18s}
 details[open] summary{background:#f7faff}
 @media(hover:hover){summary:hover{background:#f7faff}}

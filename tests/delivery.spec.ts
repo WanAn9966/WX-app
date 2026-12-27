@@ -9,6 +9,64 @@ import type {Release} from '../api/src/release'
 import jsQR from 'jsqr'
 import {seed} from './order-sample'
 
+test('工作台可用键盘恢复操作，长文件和授权在窄屏可读',async({page})=>{
+  const root=await mkdtemp(join(tmpdir(),'study-workbench-'))
+  const app=await createApp({root,password:'local-test',web:true})
+  try{
+    const url=await app.listen({host:'127.0.0.1',port:0})
+    await page.goto(url)
+    const password=page.getByLabel('店主口令')
+    await password.fill('invalid')
+    await page.getByRole('button',{name:'显示口令'}).click()
+    await expect(password).toHaveAttribute('type','text')
+    await password.press('Enter')
+    const dismiss=page.getByRole('button',{name:'关闭通知'})
+    await expect(dismiss).toBeVisible({timeout:3000})
+    await dismiss.focus()
+    await dismiss.press('Enter')
+    await expect(password).toBeFocused()
+    await expect(password).toHaveAttribute('type','password')
+    await expect(password).toHaveCSS('outline-color','rgb(36, 86, 230)')
+    await password.fill('local-test')
+    await password.press('Enter')
+    const create=page.getByRole('button',{name:'新建商品'})
+    await expect(create.locator('svg')).toHaveCSS('color','rgb(255, 255, 255)')
+    await expect(page.locator('.listing .titlebar p')).toHaveCSS('color','rgb(82, 99, 127)')
+    await create.click()
+    await page.getByLabel('商品标题').fill('实战项目 ' + 'SpringBoot'.repeat(6))
+    await page.getByPlaceholder('0.00').fill('9.90')
+    await page.getByLabel('使用环境').fill('JDK 17 · MySQL 8')
+    await page.getByLabel('使用许可').fill('限个人学习，不得转售')
+    const name='project-'.repeat(15)+'final.zip'
+    await page.getByLabel('选择原件').setInputFiles({
+      name,mimeType:'application/zip',buffer:Buffer.from(zipSync({'sample.txt':Buffer.from('test')}))
+    })
+    const preview=page.getByRole('region',{name:'买家视图预览'})
+    await expect(page.locator('.upload')).toContainText('1 KB')
+    await expect(preview.getByText('JDK 17 · MySQL 8',{exact:true})).toBeVisible()
+    await expect(preview.getByText('限个人学习，不得转售',{exact:true})).toBeVisible()
+    const checkWidth=async(width:number)=>{
+      await page.setViewportSize({width,height:780})
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      if(width<=650)await expect(page.locator('input').first()).toHaveCSS('font-size','16px')
+    }
+    for(const width of [1280,851,850,761,760,651,650,360,320])await checkWidth(width)
+    await page.getByRole('button',{name:'保存草稿'}).click()
+    await expect(page.getByRole('status')).toContainText('草稿已保存在本机')
+    await page.getByRole('button',{name:'资料管理',exact:true}).click()
+    const row=page.getByRole('button',{name:/实战项目/})
+    await expect(row).toContainText(name)
+    await expect(row).toContainText('JDK 17 · MySQL 8')
+    await expect(row).toContainText('限个人学习，不得转售')
+    for(const width of [320,360,650,651,850,851,1280])await checkWidth(width)
+    await page.getByRole('button',{name:'草稿',exact:true}).click()
+    await expect(page.getByRole('button',{name:'草稿',exact:true})).toHaveAttribute('aria-pressed','true')
+  }finally{
+    await app.close()
+    await rm(root,{recursive:true,force:true})
+  }
+})
+
 test('店主按商品、订单号和状态查售后与传输记录',async({page,browser})=>{
   const root=await mkdtemp(join(tmpdir(),'study-delivery-'))
   await seed(root)
@@ -37,6 +95,12 @@ test('店主按商品、订单号和状态查售后与传输记录',async({page,
     await click('返回资料')
     await expect(page.getByText('资料管理')).toBeVisible()
     await page.getByRole('button',{name:/Java 面试题集/}).click()
+    await page.getByText('恢复相同内容的备份').click()
+    await page.getByLabel('选择备份').setInputFiles({name:'renamed.zip',mimeType:'application/zip',buffer:Buffer.from('test')})
+    const buyerPreview=page.getByRole('region',{name:'买家视图预览'})
+    await buyerPreview.locator('summary').click()
+    await expect(buyerPreview).toContainText('Java 面试题集.zip')
+    await expect(buyerPreview).not.toContainText('renamed.zip')
     await page.getByText('授权电脑下载',{exact:true}).click({timeout:4000})
     const device=await browser.newPage()
     await device.goto(url+'/?pickup')
@@ -116,6 +180,11 @@ test('公网根路径只展示独立取件页，隔离后台和未发布资料',
     await expect(page.locator('body')).not.toContainText(/进入工作台|店主后台|本机测试|本机草稿/)
     expect(assets.some(path=>path.endsWith('.js'))).toBe(true)
     expect(assets.some(path=>path.endsWith('.css'))).toBe(true)
+    await page.route('**/sessions/*',route=>route.fulfill({status:500,json:{message:'本机服务出现异常，请查看终端'}}),{times:1})
+    await expect(page.getByRole('alert')).toContainText('请刷新二维码')
+    await expect(page.locator('body')).not.toContainText('终端')
+    await page.getByRole('button',{name:'刷新二维码'}).click()
+    await expect(page.getByAltText('下载二维码')).toBeVisible()
     expect(await page.context().cookies(origin+'/sessions')).toMatchObject([
       {name:'pickup',httpOnly:true,secure:true,sameSite:'Strict',path:'/sessions'}
     ])

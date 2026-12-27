@@ -16,6 +16,7 @@ test('键盘查单能核对原件，识别失败后可手动授权，旧窗口�
     await page.goto(url)
     await page.getByRole('button',{name:'订单管理'}).press('Enter')
     await expect(page.getByRole('heading',{name:'订单管理'})).toBeFocused()
+    await expect.soft(page.locator('summary').filter({hasText:'DEMO-103'})).toContainText('暂不可下载',{timeout:1200})
     const order=page.locator('summary').filter({hasText:'DEMO-101'})
     await order.press('Enter')
     await expect(page.locator('details[open]').getByText('Java 面试题集.zip')).toBeVisible()
@@ -41,6 +42,17 @@ test('键盘查单能核对原件，识别失败后可手动授权，旧窗口�
     await device.getByRole('button',{name:'刷新二维码'}).press('Enter')
     await expect(device.getByAltText('下载二维码')).toBeVisible()
     await expect(device.getByRole('timer')).toContainText('秒')
+    let release!:()=>void
+    const hold=new Promise<void>(resolve=>{ release=resolve })
+    await device.route('**/sessions/*/cancel',async route=>{
+      await hold
+      await route.continue()
+    })
+    await device.getByRole('button',{name:'取消取件'}).click()
+    await expect.soft(device.getByRole('status')).toHaveText('正在取消取件',{timeout:1200})
+    await expect.soft(device.getByRole('button',{name:'刷新二维码'})).toHaveCount(0,{timeout:1200})
+    release()
+    await expect(device.getByRole('status')).toHaveText('本次取件已取消')
     await device.close()
   }finally{
     await app.close()
