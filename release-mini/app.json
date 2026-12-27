@@ -7,13 +7,13 @@
     "pages/confirm/index"
   ],
   "window": {
-    "navigationBarTitleText": "知栈",
+    "navigationBarTitleText": "程序员藏宝阁",
     "navigationBarBackgroundColor": "#ffffff",
     "navigationBarTextStyle": "black",
     "backgroundColor": "#ffffff"
   },
   "tabBar": {
-    "color": "#66758c",
+    "color": "#52637f",
     "selectedColor": "#2456e6",
     "backgroundColor": "#ffffff",
     "borderStyle": "white",

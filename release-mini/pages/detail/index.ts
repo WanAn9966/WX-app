@@ -1,9 +1,9 @@
-import {activeOrder,canPay,catalog,Item,message,Order,orders,purchase,signedIn,statuses,syncOrders,unsettled} from '../../client'
+import {activeOrder,canPay,catalog,Item,message,money,Order,orders,purchase,signedIn,statuses,syncOrders,unsettled} from '../../client'
 
 Page({
   id:'',
   revision:0,
-  data:{item:null as Item|null,owned:null as Order|null,busy:false,loading:true,error:'',payable:false},
+  data:{item:null as Item|null,owned:null as (Order&{amount:string})|null,busy:false,loading:true,error:'',payable:false},
   onLoad({id}){if(id)this.id=id},
   onUnload(){this.revision++},
   async onShow(){
@@ -20,7 +20,7 @@ Page({
         if(this.revision!==revision)return
         if(row&&!row.readable&&unsettled(row))row=activeOrder(await syncOrders(row.id),this.id)
         if(this.revision!==revision)return
-        if(row?.readable)return this.setData({owned:row})
+        if(row?.readable)return this.setData({owned:{...row,amount:money(row.price)}})
         if(row)return this.setData({error:'订单 '+row.id+' '+statuses[row.state]+'，请勿重复支付'})
       }
       this.setData({payable:item.purchasable&&canPay()})
@@ -33,7 +33,7 @@ Page({
     this.setData({busy:true,error:''})
     try{
       const row=await purchase(item)
-      if(row?.readable)this.setData({owned:row,payable:false})
+      if(row?.readable)this.setData({owned:{...row,amount:money(row.price)},payable:false})
       else if(row)this.setData({error:statuses[row.state],payable:row.state==='closed'||row.state==='refunded'})
     }catch(error){this.setData({error:message(error),payable:false})}
     finally{this.setData({busy:false})}

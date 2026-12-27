@@ -1,23 +1,32 @@
 <view class="page">
-  <view class="headline">学习资料</view>
-  <view class="search row">
-    <image class="icon" src="/assets/Search.png"/>
-    <input placeholder="搜索项目、题库或技术栈" class="grow" value="{{query}}" bindinput="search" confirm-type="search"/>
-    <button wx:if="{{query}}" class="link" bindtap="clear">清空</button>
+  <view class="row spread">
+    <view class="headline">学习资料</view>
+    <text wx:if="{{!loading && !error}}" class="muted">{{items.length}} 份资料</text>
   </view>
-  <view class="tabs row spread">
-    <button wx:for="{{tabs}}" wx:key="id" data-id="{{item.id}}" bindtap="tab" class="{{kind===item.id?'active':''}}">{{item.name}}</button>
+  <view class="search row">
+    <image aria-hidden="true" class="icon" src="/assets/Search.png"/>
+    <input aria-label="搜索标题或技术标签" placeholder="搜索标题或技术标签" placeholder-class="hint" class="grow" value="{{query}}" bindinput="search" confirm-type="search"/>
+    <button wx:if="{{query}}" class="link" bindtap="clear" aria-label="清空搜索并显示全部分类">清空</button>
+  </view>
+  <view class="tabs row">
+    <button wx:for="{{tabs}}" wx:key="id" data-id="{{item.id}}" bindtap="tab" class="grow {{kind===item.id?'active':''}}" aria-label="{{item.name+(kind===item.id?'，已选中':'')}}">
+      {{item.name}}<view class="tab-line"/>
+    </button>
   </view>
   <view class="empty" wx:if="{{error}}">{{error}}<button class="secondary" bindtap="onShow">重试</button></view>
   <view class="empty" wx:elif="{{loading}}">正在获取资料</view>
-  <view wx:else class="{{leaving?'leaving':'entering'}}">
-    <button wx:for="{{items}}" wx:key="id" class="row product" data-id="{{item.id}}" bindtap="open">
-      <view class="cover {{item.kind}}"><image src="/assets/{{item.icon}}.png"/><text>{{item.format}}</text></view>
-      <view class="grow">
-        <view class="title">{{item.title}}</view>
-        <view class="muted">{{item.keywords}}</view>
-        <view class="row spread"><text class="price">¥{{item.price}}</text><text class="muted">v{{item.version}}</text></view>
+  <view wx:else>
+    <button wx:for="{{items}}" wx:key="id" class="product listing" data-id="{{item.id}}" bindtap="open">
+      <view class="row identity">
+        <view class="cover {{item.kind}}"><image aria-hidden="true" src="/assets/{{item.icon}}.png"/><text>{{item.format}}</text></view>
+        <view class="grow">
+          <view class="title">{{item.title}}</view>
+          <view wx:if="{{item.keywords}}" class="muted">{{item.keywords}}</view>
+          <view class="row spread edition"><text>v{{item.version}} · {{item.size}}</text><text class="price">¥{{item.price}}</text></view>
+        </view>
       </view>
+      <view class="fact"><text>环境</text><text class="grow">{{item.environment}}</text></view>
+      <view class="fact"><text>许可</text><text class="grow">{{item.license}}</text></view>
     </button>
     <view wx:if="{{!items.length}}" class="empty">
       <block wx:if="{{query || kind!=='all'}}">没有找到相关资料<button class="secondary" bindtap="clear">清除筛选</button></block>

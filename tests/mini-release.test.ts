@@ -39,7 +39,8 @@ it.each(['store','detail'])('%s 页面连续进入时，延迟的旧请求不能
     createRequire(join(folder,'app.js'))('./pages/'+name+'/index.js')
     page.onLoad?.({id:'P'})
     const before=page.onShow(),after=page.onShow()
-    const item={id:'P',kind:'project',title:'项目',tags:[],version:'1',versionId:'v',filename:'project.zip',bytes:500,purchasable:true}
+    const item={id:'P',kind:'project',title:'项目',tags:[],version:'1',versionId:'v',filename:'project.zip',bytes:500,
+      environment:'JDK 17',license:'个人学习',purchasable:true}
     requests[1].success({statusCode:200,data:[{...item,priceFen:1290}]})
     await after
     requests[0].success({statusCode:200,data:[{...item,priceFen:990}]})
@@ -48,12 +49,13 @@ it.each(['store','detail'])('%s 页面连续进入时，延迟的旧请求不能
   }finally{vi.unstubAllGlobals()}
 })
 
-it.each(['search','tab'])('商店加载期间使用 %s，数据先于退场动画返回时仍显示筛选结果',async action=>{
+it.each(['search','tab'])('商店加载期间使用 %s，数据返回后立即显示筛选结果',async action=>{
   const folder=join(root,action)
   buildMini(folder,settings)
   vi.useFakeTimers()
   let page:any
-  const item={id:'P',kind:'project',title:'项目',tags:['Java'],version:'1',versionId:'v',filename:'project.zip',bytes:500,priceFen:990}
+  const item={id:'P',kind:'project',title:'项目',tags:['Java'],version:'1',versionId:'v',filename:'project.zip',bytes:500,
+    environment:'JDK 17',license:'个人学习',priceFen:990}
   const request=(opt:any)=>setTimeout(()=>opt.success({statusCode:200,data:[item,{...item,id:'Q',kind:'other',tags:[]}]}),50)
   vi.stubGlobal('wx',{getDeviceInfo:()=>({platform:'android'}),request})
   vi.stubGlobal('Page',(p:any)=>{page=p;p.setData=(d:object)=>Object.assign(p.data,d)})
@@ -62,10 +64,12 @@ it.each(['search','tab'])('商店加载期间使用 %s，数据先于退场动�
     const loading=page.onShow()
     if(action==='search')page.search({detail:{value:'java'}})
     else page.tab({currentTarget:{dataset:{id:'project'}}})
-    await vi.advanceTimersByTimeAsync(300)
+    await vi.advanceTimersByTimeAsync(50)
     await loading
     expect(page.data.items.map((row:any)=>row.id)).toEqual(['P'])
-    expect(page.data).toMatchObject({loading:false,leaving:false})
+    expect(page.data).toMatchObject({loading:false,query:action==='search'?'java':'',kind:action==='tab'?'project':'all'})
+    await vi.advanceTimersByTimeAsync(250)
+    expect(page.data.items.map((row:any)=>row.id)).toEqual(['P'])
   }finally{vi.useRealTimers();vi.unstubAllGlobals()}
 })
 

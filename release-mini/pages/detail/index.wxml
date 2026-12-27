@@ -1,31 +1,52 @@
-<view class="page detail">
+<view class="detail">
   <view wx:if="{{loading}}" class="empty">正在加载详情</view>
   <block wx:elif="{{item}}">
-    <view class="row">
-      <view class="cover {{item.kind}}"><image src="/assets/{{item.icon}}.png"/><text>{{item.format}}</text></view>
-      <view class="grow"><view class="headline">{{item.title}}</view><view class="muted">{{item.keywords}}</view><view class="price">¥{{item.price}}</view></view>
-    </view>
-    <view class="paragraph">{{item.audience}}</view>
-    <view class="paragraph">{{item.description}}</view>
-    <view class="panel"><view class="title">内容样例</view><text class="copy" user-select>{{item.preview}}</text></view>
-    <view class="title">交付清单</view>
-    <view class="paragraph">{{item.contents}}</view>
-    <view class="info">文件　{{item.filename}}</view>
-    <view class="info">版本　v{{item.version}} · {{item.size}}</view>
-    <view class="info">环境　{{item.environment}}</view>
-    <view class="title space">使用许可</view>
-    <view class="paragraph">{{item.license}}</view>
-    <text class="info" user-select>售后　{{item.contact}}</text>
-    <view class="dock">
-      <button wx:if="{{error}}" class="error" bindtap="orders">{{error}} · 查看订单</button>
+    <scroll-view scroll-y class="detail-scroll">
+      <view class="page">
+        <view class="row identity">
+          <view class="cover {{item.kind}}"><image aria-hidden="true" src="/assets/{{item.icon}}.png"/><text>{{item.format}}</text></view>
+          <view class="grow">
+            <view class="headline">{{item.title}}</view>
+            <view wx:if="{{item.keywords}}" class="muted">{{item.keywords}}</view>
+            <view class="row spread edition"><text>当前 v{{item.version}} · {{item.size}}</text><text class="price">¥{{item.price}}</text></view>
+          </view>
+        </view>
+        <view wx:if="{{owned}}" class="panel">
+          <view class="title">已购 v{{owned.version}} · ¥{{owned.amount}}</view>
+          <text class="info" user-select>{{owned.filename}}</text>
+          <block wx:if="{{owned.versionId!==item.versionId}}">
+            <text class="copy" user-select>已购许可　{{owned.license}}</text>
+            <view class="muted">下载的是已购原件，以下介绍的是当前版本</view>
+          </block>
+        </view>
+        <view class="specs">
+          <view class="fact"><text>原件</text><text class="grow" user-select>{{item.filename}}</text></view>
+          <view class="fact"><text>环境</text><text class="grow" user-select>{{item.environment}}</text></view>
+          <view class="fact"><text>许可</text><text class="grow" user-select>{{item.license}}</text></view>
+        </view>
+        <view class="paragraph">{{item.audience}}</view>
+        <view class="paragraph">{{item.description}}</view>
+        <view class="title space">交付清单</view>
+        <text class="copy" user-select>{{item.contents}}</text>
+        <view class="title space">内容样例</view>
+        <view class="panel"><text class="copy" user-select>{{item.preview}}</text></view>
+        <view class="fact"><text>售后</text><text class="grow" user-select>{{item.contact}}</text></view>
+      </view>
+    </scroll-view>
+    <view class="dock entering">
+      <text wx:if="{{error}}" class="error" user-select>{{error}}</text>
+      <view class="muted">在电脑打开下载页，用微信扫码取件</view>
       <view class="row spread">
-        <view class="muted">需使用电脑扫码下载</view>
+        <button class="link" wx:if="{{error}}" bindtap="orders">查看订单</button>
         <button class="primary" wx:if="{{owned}}" bindtap="download">下载已购 v{{owned.version}}</button>
         <button class="primary" wx:elif="{{payable}}" bindtap="buy" disabled="{{busy}}">{{busy?'正在核对订单':'购买 ¥'+item.price}}</button>
-        <button class="link entering" wx:elif="{{error}}" bindtap="onShow">重新核对</button>
-        <text class="muted" wx:else>此设备暂未开放购买</text>
+        <button class="secondary" wx:elif="{{error}}" bindtap="onShow">重新核对</button>
+        <block wx:else>
+          <text class="muted">{{item.purchasable?'此设备暂不支持购买':'当前暂未开放购买'}}</text>
+          <button class="link" bindtap="orders">查看订单</button>
+        </block>
       </view>
     </view>
   </block>
-  <view wx:else class="empty">{{error}}<button class="secondary" bindtap="onShow">重新加载</button><button class="link" bindtap="orders">查看订单</button></view>
+  <view wx:else class="page empty">{{error}}<button class="secondary" bindtap="onShow">重新加载</button><button class="link" bindtap="orders">查看订单</button></view>
 </view>
