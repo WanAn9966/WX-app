@@ -1,0 +1,412 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-27T11:35:42.550Z",
+  "title": "Design System: 程序员藏宝阁",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "操作蓝",
+        "tonalRamp": [
+          "#000035",
+          "#010e76",
+          "#092db3",
+          "#2254e3",
+          "#497eff",
+          "#7baaff",
+          "#b2d1ff",
+          "#e3efff"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "纸白",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#262626",
+          "#454545",
+          "#666666",
+          "#898989",
+          "#aeaeae",
+          "#d1d1d1",
+          "#eeeeee"
+        ]
+      },
+      "canvas": {
+        "role": "neutral",
+        "displayName": "浅灰蓝画布",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#252629",
+          "#434549",
+          "#64666a",
+          "#87898d",
+          "#acaeb1",
+          "#d0d1d3",
+          "#eeeeef"
+        ]
+      },
+      "web-ink": {
+        "role": "neutral",
+        "displayName": "网页墨蓝",
+        "tonalRamp": [
+          "#070b14",
+          "#1e2637",
+          "#3a455c",
+          "#596680",
+          "#7d89a3",
+          "#a4aec3",
+          "#cbd1de",
+          "#eceef3"
+        ]
+      },
+      "mini-ink": {
+        "role": "neutral",
+        "displayName": "微信墨蓝",
+        "tonalRamp": [
+          "#060b15",
+          "#1c2639",
+          "#37455f",
+          "#566684",
+          "#7a8aa6",
+          "#a2aec6",
+          "#c9d1e0",
+          "#eceff4"
+        ]
+      },
+      "web-muted": {
+        "role": "neutral",
+        "displayName": "网页辅助文字",
+        "tonalRamp": [
+          "#060b14",
+          "#1d2737",
+          "#38465c",
+          "#576780",
+          "#7b8aa3",
+          "#a2afc3",
+          "#cad1de",
+          "#eceff3"
+        ]
+      },
+      "mini-muted": {
+        "role": "neutral",
+        "displayName": "微信辅助文字",
+        "tonalRamp": [
+          "#060b14",
+          "#1d2737",
+          "#38465c",
+          "#576780",
+          "#7b8aa3",
+          "#a2afc3",
+          "#cad1de",
+          "#eceff3"
+        ]
+      },
+      "mini-copy": {
+        "role": "neutral",
+        "displayName": "样例正文",
+        "tonalRamp": [
+          "#060b15",
+          "#1a2739",
+          "#35465f",
+          "#546784",
+          "#788aa6",
+          "#a0afc5",
+          "#c8d2e0",
+          "#ebeff4"
+        ]
+      },
+      "price": {
+        "role": "primary",
+        "displayName": "价格蓝",
+        "tonalRamp": [
+          "#000232",
+          "#011371",
+          "#0b31ac",
+          "#2657db",
+          "#4d80fc",
+          "#7eabff",
+          "#b4d1ff",
+          "#e4efff"
+        ]
+      },
+      "web-tint": {
+        "role": "primary",
+        "displayName": "网页次操作底色",
+        "tonalRamp": [
+          "#0a0b0f",
+          "#24262d",
+          "#41454f",
+          "#626671",
+          "#858994",
+          "#aaaeb6",
+          "#cfd1d6",
+          "#eeeef0"
+        ]
+      },
+      "mini-tint": {
+        "role": "primary",
+        "displayName": "微信次操作底色",
+        "tonalRamp": [
+          "#090b0f",
+          "#23262d",
+          "#41454f",
+          "#616671",
+          "#848994",
+          "#aaaeb7",
+          "#ced1d6",
+          "#edeef0"
+        ]
+      },
+      "danger": {
+        "role": "error",
+        "displayName": "停发红",
+        "tonalRamp": [
+          "#240000",
+          "#560000",
+          "#88000b",
+          "#b52a2c",
+          "#da5a54",
+          "#f38d85",
+          "#ffbfb8",
+          "#ffe8e5"
+        ]
+      },
+      "danger-tint": {
+        "role": "error",
+        "displayName": "停发底色",
+        "tonalRamp": [
+          "#0e0a0a",
+          "#2c2424",
+          "#4c4242",
+          "#6f6363",
+          "#918686",
+          "#b5abab",
+          "#d5cfcf",
+          "#f0eeee"
+        ]
+      },
+      "error": {
+        "role": "error",
+        "displayName": "微信错误提示",
+        "tonalRamp": [
+          "#230000",
+          "#560000",
+          "#880009",
+          "#b52b2a",
+          "#d95b53",
+          "#f28e84",
+          "#febfb7",
+          "#ffe8e5"
+        ]
+      },
+      "digits": {
+        "role": "primary",
+        "displayName": "校验码蓝",
+        "tonalRamp": [
+          "#000233",
+          "#001273",
+          "#0830ae",
+          "#2356de",
+          "#4a80fe",
+          "#7dabff",
+          "#b3d1ff",
+          "#e3efff"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "web-body": {
+        "displayName": "网页正文",
+        "purpose": "工作台说明和订单信息"
+      },
+      "web-heading": {
+        "displayName": "工作区标题",
+        "purpose": "网页主任务"
+      },
+      "mini-body": {
+        "displayName": "微信正文",
+        "purpose": "商品信息、订单、取件说明"
+      },
+      "mini-title": {
+        "displayName": "商品标题",
+        "purpose": "区分商品名和技术标签"
+      },
+      "mini-price": {
+        "displayName": "价格",
+        "purpose": "人民币金额及小数位"
+      },
+      "code": {
+        "displayName": "四位校验码",
+        "purpose": "在手机和电脑之间逐位核对"
+      }
+    },
+    "shadows": [
+      {
+        "name": "workspace",
+        "value": "0 5px 18px #192b4905",
+        "purpose": "网页工作卡"
+      },
+      {
+        "name": "primary",
+        "value": "0 3px 6px #164fc41c",
+        "purpose": "网页主按钮"
+      },
+      {
+        "name": "notice",
+        "value": "0 6px 24px #13244425",
+        "purpose": "底部状态通知"
+      }
+    ],
+    "motion": [
+      {
+        "name": "web-feedback",
+        "value": "140ms",
+        "purpose": "网页按钮悬停与按下"
+      },
+      {
+        "name": "mini-feedback",
+        "value": "150ms",
+        "purpose": "微信按钮按下反馈"
+      },
+      {
+        "name": "appear",
+        "value": "200ms ease-out",
+        "purpose": "列表和工作区进入"
+      },
+      {
+        "name": "mini-leave",
+        "value": "110ms ease-in",
+        "purpose": "微信列表筛选退出"
+      },
+      {
+        "name": "web-switch",
+        "value": "150ms",
+        "purpose": "网页状态切换"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact",
+        "value": "650px"
+      },
+      {
+        "name": "orders",
+        "value": "760px"
+      },
+      {
+        "name": "editor",
+        "value": "850px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "网页主操作",
+      "kind": "button",
+      "refersTo": "web-primary",
+      "description": "保存当前版本，并在店主环境检查。",
+      "html": "<button class=\"ds-web-primary\" type=\"button\">保存并在本机展示</button>",
+      "css": ".ds-web-primary{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:44px;padding:0 16px;font:600 14px/1.55 Inter, \"Microsoft YaHei UI\", \"PingFang SC\", sans-serif;border:1px solid transparent;border-radius:10px;background:#2456e6;color:#ffffff;box-shadow:0 3px 6px #164fc41c;}.ds-web-primary{cursor:pointer;transition:transform 140ms,opacity 140ms}.ds-web-primary:hover:not(:disabled){transform:scale(1.018)}.ds-web-primary:focus-visible{outline:3px solid #91b8ff;outline-offset:2px}.ds-web-primary:active:not(:disabled){transform:scale(.97);opacity:1}.ds-web-primary:disabled{opacity:.62;cursor:default}@media(prefers-reduced-motion:reduce){.ds-web-primary,.ds-web-primary:hover:not(:disabled),.ds-web-primary:active:not(:disabled){transition:none;transform:none}}"
+    },
+    {
+      "name": "网页次操作",
+      "kind": "button",
+      "refersTo": "web-secondary",
+      "description": "未确认公开范围时保留编辑。",
+      "html": "<button class=\"ds-web-secondary\" type=\"button\">保存草稿</button>",
+      "css": ".ds-web-secondary{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:44px;padding:0 16px;font:600 14px/1.55 Inter, \"Microsoft YaHei UI\", \"PingFang SC\", sans-serif;border:1px solid transparent;border-radius:10px;background:#edf2ff;color:#2456e6;}.ds-web-secondary{cursor:pointer;transition:transform 140ms,opacity 140ms}.ds-web-secondary:hover:not(:disabled){transform:scale(1.018)}.ds-web-secondary:focus-visible{outline:3px solid #91b8ff;outline-offset:2px}.ds-web-secondary:active:not(:disabled){transform:scale(.97);opacity:1}.ds-web-secondary:disabled{opacity:.62;cursor:default}@media(prefers-reduced-motion:reduce){.ds-web-secondary,.ds-web-secondary:hover:not(:disabled),.ds-web-secondary:active:not(:disabled){transition:none;transform:none}}"
+    },
+    {
+      "name": "停发操作",
+      "kind": "button",
+      "refersTo": "web-danger",
+      "description": "紧急阻断指定版本的后续领取。",
+      "html": "<button class=\"ds-web-danger\" type=\"button\">停发此版本</button>",
+      "css": ".ds-web-danger{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:44px;padding:0 16px;font:600 14px/1.55 Inter, \"Microsoft YaHei UI\", \"PingFang SC\", sans-serif;border:1px solid transparent;border-radius:10px;background:#fff1f1;color:#be3333;}.ds-web-danger{cursor:pointer;transition:transform 140ms,opacity 140ms}.ds-web-danger:hover:not(:disabled){transform:scale(1.018)}.ds-web-danger:focus-visible{outline:3px solid #91b8ff;outline-offset:2px}.ds-web-danger:active:not(:disabled){transform:scale(.97);opacity:1}.ds-web-danger:disabled{opacity:.62;cursor:default}@media(prefers-reduced-motion:reduce){.ds-web-danger,.ds-web-danger:hover:not(:disabled),.ds-web-danger:active:not(:disabled){transition:none;transform:none}}"
+    },
+    {
+      "name": "微信主操作",
+      "kind": "button",
+      "refersTo": "mini-primary",
+      "description": "核对文件和四位码后，授权原电脑取件一次。",
+      "html": "<button class=\"ds-mini-primary\" type=\"button\">允许下载一次</button>",
+      "css": ".ds-mini-primary{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:48px;padding:0 12px;font:600 15px/1.5 system-ui,sans-serif;border:1px solid transparent;border-radius:12px;background:#2456e6;color:#ffffff;}.ds-mini-primary{cursor:pointer;transition:transform 150ms,opacity 150ms}.ds-mini-primary:hover:not(:disabled){transform:scale(1.018)}.ds-mini-primary:focus-visible{outline:3px solid #91b8ff;outline-offset:2px}.ds-mini-primary:active:not(:disabled){transform:scale(.97);opacity:.84}.ds-mini-primary:disabled{opacity:.65;cursor:default}@media(prefers-reduced-motion:reduce){.ds-mini-primary,.ds-mini-primary:hover:not(:disabled),.ds-mini-primary:active:not(:disabled){transition:none;transform:none}}"
+    },
+    {
+      "name": "微信次操作",
+      "kind": "button",
+      "refersTo": "mini-secondary",
+      "description": "重新读取当前账号的订单。",
+      "html": "<button class=\"ds-mini-secondary\" type=\"button\">刷新订单</button>",
+      "css": ".ds-mini-secondary{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:48px;padding:0 12px;font:600 15px/1.5 system-ui,sans-serif;border:1px solid transparent;border-radius:12px;background:#ecf2ff;color:#2456e6;}.ds-mini-secondary{cursor:pointer;transition:transform 150ms,opacity 150ms}.ds-mini-secondary:hover:not(:disabled){transform:scale(1.018)}.ds-mini-secondary:focus-visible{outline:3px solid #91b8ff;outline-offset:2px}.ds-mini-secondary:active:not(:disabled){transform:scale(.97);opacity:.84}.ds-mini-secondary:disabled{opacity:.65;cursor:default}@media(prefers-reduced-motion:reduce){.ds-mini-secondary,.ds-mini-secondary:hover:not(:disabled),.ds-mini-secondary:active:not(:disabled){transition:none;transform:none}}"
+    },
+    {
+      "name": "带标签的输入框",
+      "kind": "input",
+      "refersTo": "web-input",
+      "description": "保留可见字段名称与焦点。",
+      "html": "<label class=\"ds-field\">版本号<input class=\"ds-input\" value=\"2.0\"></label>",
+      "css": ".ds-field{display:block;max-width:280px;font:600 14px/1.55 Inter, \"Microsoft YaHei UI\", \"PingFang SC\", sans-serif;color:#141e34}.ds-input{box-sizing:border-box;display:block;width:100%;margin-top:7px;min-height:44px;background:#fff;color:#141e34;border:1px solid #d6dfed;border-radius:10px;padding:10px 12px;font:400 14px/1.55 Inter, \"Microsoft YaHei UI\", \"PingFang SC\", sans-serif}.ds-input:hover{cursor:text}.ds-input:focus-visible{outline:3px solid #91b8ff;outline-offset:2px}.ds-input:active{cursor:text}.ds-input:read-only{background:#f6f8fc}@media(max-width:650px){.ds-input{font-size:16px}}"
+    },
+    {
+      "name": "分类导航",
+      "kind": "nav",
+      "refersTo": "mini-tab",
+      "description": "用文字和底线同时标出选中分类。",
+      "html": "<nav class=\"ds-nav\" aria-label=\"资料分类\"><button type=\"button\" class=\"ds-tab\" aria-pressed=\"false\">全部</button><button type=\"button\" class=\"ds-tab\" aria-pressed=\"true\">项目源码</button><button type=\"button\" class=\"ds-tab\" aria-pressed=\"false\">面试题库</button><button type=\"button\" class=\"ds-tab\" aria-pressed=\"false\">其他资料</button></nav>",
+      "css": ".ds-nav{display:flex;justify-content:space-between;flex-wrap:wrap;max-width:420px;background:white;margin-top:6px}.ds-tab{background:white;min-width:44px;min-height:44px;border:none;border-bottom:3px solid transparent;color:#63738d;font:14px/1.5 system-ui,sans-serif;padding:0}.ds-tab[aria-pressed=true]{color:#2456e6;border-bottom-color:#2456e6}.ds-tab{cursor:pointer;transition:transform 150ms,opacity 150ms}.ds-tab:hover:not(:disabled){transform:scale(1.018)}.ds-tab:focus-visible{outline:3px solid #91b8ff;outline-offset:2px}.ds-tab:active:not(:disabled){transform:scale(.97);opacity:.84}.ds-tab:disabled{opacity:.65;cursor:default}@media(prefers-reduced-motion:reduce){.ds-tab,.ds-tab:hover:not(:disabled),.ds-tab:active:not(:disabled){transition:none;transform:none}}"
+    },
+    {
+      "name": "资料行",
+      "kind": "button",
+      "refersTo": "mini-row",
+      "description": "以 375px 宽度示意，标题、标签、价格和版本保持顺序。",
+      "html": "<button type=\"button\" class=\"ds-row\"><span class=\"ds-cover\"><svg width=\"29\" height=\"29\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"m18 16 4-4-4-4M6 8l-4 4 4 4m8-12-4 16\"/></svg>ZIP</span><span class=\"ds-content\"><b class=\"ds-name\">图书借阅管理系统</b><span class=\"ds-meta\">Python · Django</span><span class=\"ds-offer\"><span class=\"ds-price\">¥19.90</span><span class=\"ds-meta\">v1.0</span></span></span></button>",
+      "css": ".ds-row{box-sizing:border-box;width:100%;max-width:375px;display:flex;align-items:center;text-align:left;background:white;border:0;border-bottom:1px solid #ebeff5;color:#14213a;padding:15px 0;font:15px/1.5 system-ui,sans-serif}.ds-cover{box-sizing:border-box;width:75px;height:87px;margin-right:12.5px;padding:9px;display:flex;flex-direction:column;justify-content:space-between;flex-shrink:0;color:white;font-size:12px;font-weight:700;letter-spacing:1px;border-radius:12px;background:linear-gradient(140deg,#315dec,#16389b)}.ds-offer{display:flex;align-items:center;justify-content:space-between}.ds-content{flex:1;min-width:0;overflow-wrap:anywhere}.ds-name{display:block;font-size:16px;font-weight:650}.ds-meta{display:block;font-size:13px;color:#63738d;margin:4px 0}.ds-price{font-size:18px;font-weight:700;color:#1e4dd1}.ds-row{cursor:pointer;transition:transform 150ms,opacity 150ms}.ds-row:hover:not(:disabled){transform:scale(1)}.ds-row:focus-visible{outline:3px solid #91b8ff;outline-offset:2px}.ds-row:active:not(:disabled){transform:scale(.97);opacity:.84}.ds-row:disabled{opacity:.65;cursor:default}@media(prefers-reduced-motion:reduce){.ds-row,.ds-row:hover:not(:disabled),.ds-row:active:not(:disabled){transition:none;transform:none}}"
+    },
+    {
+      "name": "内容样例",
+      "kind": "card",
+      "refersTo": "mini-panel",
+      "description": "公开节选保留换行。",
+      "html": "<section class=\"ds-panel\"><b class=\"ds-title\">内容样例</b><p class=\"ds-copy\">项目需要哪些环境？\n请先核对运行时版本和数据库依赖。</p></section>",
+      "css": ".ds-panel{box-sizing:border-box;max-width:375px;border-radius:16px;background:#f4f7fc;color:#14213a;padding:17px;margin:10px 0 19px;font:15px/1.6 system-ui,sans-serif}.ds-title{font-size:16px;font-weight:650}.ds-copy{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;color:#475a76;line-height:1.85;margin:8px 0}"
+    },
+    {
+      "name": "电脑校验码",
+      "kind": "custom",
+      "refersTo": "pickup-code",
+      "description": "示意四位数字，前导零不能省略。",
+      "html": "<div class=\"ds-pickup\">校验码　<b class=\"ds-digits\">0123</b><p class=\"ds-help\">示例，请在小程序核对</p></div>",
+      "css": ".ds-pickup{box-sizing:border-box;text-align:center;max-width:460px;padding:32px 20px;color:#141e34;background:white;border-radius:18px;border:1px solid #e1e7f1;box-shadow:0 5px 18px #192b4905;font:14px/1.55 Inter, \"Microsoft YaHei UI\", \"PingFang SC\", sans-serif}.ds-digits{font:700 24px monospace;letter-spacing:5px;color:#1747ce}.ds-help{margin:6px 0;color:#64748e}"
+    }
+  ],
+  "narrative": {
+    "northStar": "开发者工作台",
+    "overview": "买家像检查一个准备引入的项目那样浏览资料。先扫标题、技术标签、格式和版本，再核对依赖、内容样例和使用许可。界面的紧凑感来自字段位置稳定、信息可以逐行比较。长文件名、许可限制和操作目标要读得完整。\n\n店主在电脑上连续编辑多个版本，买家在两台设备间完成取件。前者需要并排看表单与预览，后者需要在同一个视线范围内找到二维码、四位码和剩余时间。操作蓝指向下一步，墨蓝承载判断所需的事实。",
+    "keyCharacteristics": [
+      "白底、墨蓝正文，操作蓝突出当前可执行的动作。",
+      "微信端按行比较，网页用浅边框和轻阴影区分工作区。",
+      "文件、版本和许可有固定位置，危险动作说清影响对象。"
+    ],
+    "rules": [],
+    "dos": [
+      "**Do** 用一个长项目名和一个长 PDF 文件名检查 360px 宽度。标题可以换行，价格、版本、文件格式和下一步仍能读到。",
+      "**Do** 在 650px、760px、850px 的两侧检查表单、订单及工具区。桌面点击目标至少 24 × 24px，移动端至少 44 × 44px，移动输入字号至少 16px。",
+      "**Do** 分别检查未上架、检索无结果、请求失败、核对中、已购旧版、停发和授权过期。错误后必须有下一步。",
+      "**Do** 修改后运行 `npm test` 和 `npm run test:browser`。微信端另用真机核对大字、安全区、扫码和返回订单的路径。"
+    ],
+    "donts": [
+      "**Don't** 用营销横幅、虚构销量、嵌套卡片或表情符号挤掉版本、环境和许可信息。",
+      "**Don't** 仅用红蓝颜色、禁用按钮、悬停或短暂提示表达购买和授权状态。",
+      "**Don't** 用示例价格、模拟订单或本机授权流程证明真实交易已经开通。",
+      "**Don't** 把「已授权一次」写成「下载完成」，也不要把原件地址写进样例或二维码。"
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "41376f9f245c8ddaf90a59d3ab9e1241599cb57c3195566706d9e86c9b807803"
+  }
+}
