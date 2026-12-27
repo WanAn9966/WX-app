@@ -12,7 +12,7 @@
     </view>
     <view class="row spread meta">
       <text>v{{item.version}} · {{item.platform}}</text>
-      <text class="state">{{item.state==='support'?'暂不可下载':statuses[item.state]}}</text>
+      <text class="state">{{statuses[item.state]}}</text>
     </view>
     <view class="error" wx:if="{{item.reason}}">{{item.reason}}</view>
     <view class="info" wx:if="{{item.state==='pending'}}">如已付款，请先核对状态，勿重复支付</view>

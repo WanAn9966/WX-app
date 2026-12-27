@@ -1,14 +1,18 @@
 import {account,message,Order,orders,pickup} from '../../client'
 
+async function readableOrder(id:string){
+  const order=(await orders()).find(row=>row.id===id)
+  if(!order)throw new Error('找不到这笔订单，请核对购买时使用的微信账号')
+  if(!order.readable)throw new Error(order.reason?order.reason:'此订单暂无下载权限，请到全部订单核对状态')
+  return order
+}
+
 Page({
   data:{pickup,order:null as Order|null,session:'',busy:false,done:false,error:'',copyState:''},
   async onLoad({id}){
-    try{
-      const order=(await orders()).find(row=>row.id===id)
-      if(!order)throw new Error('找不到这笔订单，请核对购买时使用的微信账号')
-      if(!order.readable)throw new Error(order.reason?order.reason:'此订单暂无下载权限，请到全部订单核对状态')
-      this.setData({order})
-    }catch(error){this.setData({error:message(error)})}
+    if(!id)return this.setData({error:'缺少订单号，请返回已购选择资料'})
+    try{this.setData({order:await readableOrder(id)})}
+    catch(error){this.setData({error:message(error)})}
   },
   copy(){
     wx.setClipboardData({
@@ -38,7 +42,12 @@ Page({
       const result=await account<{ok:boolean}>('/me/downloads/'+session+'/confirm',{order:order.id,code})
       if(!result.ok)throw new Error('未能确认授权结果')
       this.setData({session:'',done:true})
-    }catch(error){this.setData({session:'',error:message(error)+'。请先查看原浏览器，若未授权，刷新二维码后重新扫码'})}
+    }catch(error){
+      try{
+        const current=await readableOrder(order.id)
+        this.setData({session:'',order:current,error:message(error)+'。请先查看原浏览器，若未授权，刷新二维码后重新扫码'})
+      }catch(checkError){this.setData({session:'',order:null,error:message(checkError)})}
+    }
     finally{this.setData({busy:false})}
   },
   back(){wx.switchTab({url:'/pages/library/index'})}

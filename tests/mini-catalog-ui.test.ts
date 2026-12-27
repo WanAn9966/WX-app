@@ -87,3 +87,16 @@ it('换版后展示旧单实际金额和原件，取件仍指向旧单',async()=
   detail.download()
   expect(navigateTo).toHaveBeenCalledWith({url:'/pages/confirm/index?id=O1'})
 })
+
+it('旧单原件待核实时说明原版本和原因，不误报为停发或引导再次购买',async()=>{
+  const order={id:'O1',product:'P',version:'1',versionId:'v1',state:'support',readable:false,reason:'原件待核实，请联系店主'}
+  const {client,open}=host('verify',[project],[order])
+  await client.orders()
+  const detail=open('detail')
+  detail.onLoad({id:'P'})
+  await detail.onShow()
+  expect(detail.data.payable).toBe(false)
+  expect(detail.data.error).toContain(order.reason)
+  expect(detail.data.error).toContain('v1')
+  expect(detail.data.error).not.toContain('已停发')
+})

@@ -1,5 +1,10 @@
 import {activeOrder,canPay,catalog,Item,message,money,Order,orders,purchase,signedIn,statuses,syncOrders,unsettled} from '../../client'
 
+function orderMessage(row:Order){
+  const reason=row.reason?row.reason:statuses[row.state]
+  return '订单 '+row.id+' · v'+row.version+' '+reason
+}
+
 Page({
   id:'',
   revision:0,
@@ -21,7 +26,7 @@ Page({
         if(row&&!row.readable&&unsettled(row))row=activeOrder(await syncOrders(row.id),this.id)
         if(this.revision!==revision)return
         if(row?.readable)return this.setData({owned:{...row,amount:money(row.price)}})
-        if(row)return this.setData({error:'订单 '+row.id+' '+statuses[row.state]+'，请勿重复支付'})
+        if(row)return this.setData({error:orderMessage(row)+'，请勿重复支付'})
       }
       this.setData({payable:item.purchasable&&canPay()})
     }catch(error){if(this.revision===revision)this.setData({error:message(error)})}
@@ -34,7 +39,7 @@ Page({
     try{
       const row=await purchase(item)
       if(row?.readable)this.setData({owned:{...row,amount:money(row.price)},payable:false})
-      else if(row)this.setData({error:statuses[row.state],payable:row.state==='closed'||row.state==='refunded'})
+      else if(row)this.setData({error:orderMessage(row),payable:row.state==='closed'||row.state==='refunded'})
     }catch(error){this.setData({error:message(error),payable:false})}
     finally{this.setData({busy:false})}
   },

@@ -6,7 +6,7 @@ export const platform=()=>{
 }
 export const pickup=origin+'/?pickup'
 export const kinds={project:'项目源码',interview:'面试题库',other:'其他资料'}
-export const statuses={paid:'已支付',refunding:'退款中',refunded:'已退款',review:'正在复核',support:'已停发',closed:'已关闭',pending:'待支付或确认',closing:'关单中'}
+export const statuses={paid:'已支付',refunding:'退款中',refunded:'已退款',review:'正在复核',support:'暂不可下载',closed:'已关闭',pending:'待支付或确认',closing:'关单中'}
 
 interface Product{
   id:string;versionId:string;title:string;tags:string[];kind:keyof typeof kinds;filename:string
