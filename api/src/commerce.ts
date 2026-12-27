@@ -1,4 +1,4 @@
-import type {catalog} from './catalog'
+import type {catalog,Version} from './catalog'
 import type {FastifyInstance} from 'fastify'
 import type {Database} from './postgres'
 import type {Order,Platform} from './orders'
@@ -30,18 +30,18 @@ export function registerCommerce(app:FastifyInstance,db:Database,release:Release
     }
     if(event.orderId!==order.id)throw new Problem(409,'查单结果与订单不符')
     await book.applyQuery(event)
-    if(event.kind==='paid'){
+    if(event.kind==='paid'||event.kind==='refund_failed'){
       const updated=await find(order.id,order.buyer)
       if(updated.state==='paid'&&updated.file_pending){
         try{await items.openOriginal(updated.version_id)}
         catch{throw new Problem(503,'付款已记录，原件待核实，请联系店主')}
         await db.query('UPDATE orders SET file_pending=false WHERE id=$1',[order.id])
       }
-      if(gateway.delivered&&updated.state==='paid'&&await book.canRead(updated.buyer,updated.version_id)){
+      if(event.kind==='paid'&&gateway.delivered&&updated.state==='paid'&&updated.delivery_pending&&
+        await book.canRead(updated.buyer,updated.version_id)){
         try{
           await gateway.delivered(updated)
         }catch{
-          await db.query('UPDATE orders SET delivery_pending=true WHERE id=$1',[order.id])
           throw new Problem(503,'已记录付款，微信发货确认待重试')
         }
         await db.query('UPDATE orders SET delivery_pending=false WHERE id=$1 AND delivery_pending IS TRUE',[order.id])
@@ -49,10 +49,11 @@ export function registerCommerce(app:FastifyInstance,db:Database,release:Release
     }
     return 'verified' as const
   }
-  function sync(order:Order){
+  function sync(order:Order|{id:string}){
     const pending=inFlight.get(order.id)
     if(pending)return pending
-    const task=verify(order).finally(()=>inFlight.delete(order.id))
+    const task=('state' in order?verify(order):find(order.id,null).then(verify))
+      .finally(()=>inFlight.delete(order.id))
     inFlight.set(order.id,task)
     return task
   }
@@ -86,12 +87,18 @@ export function registerCommerce(app:FastifyInstance,db:Database,release:Release
         previous.version_id!==versionId||previous.price!==price||await sync(previous)!=='unpaid')
         throw new Problem(409,'请核实已有订单，暂不能继续支付')
     }
+    const candidate=(await db.query<Version>(
+      "SELECT * FROM versions WHERE product=$1 AND id=$2 AND state='preview' AND published IS TRUE",[product,versionId])).rows[0]
+    if(!candidate||(!orderId&&candidate.meta.priceFen!==price))throw new Problem(409,'商品版本或价格已变化，请刷新订单')
+    if(!purchasable(release,product,versionId,candidate.meta.kind,candidate.meta.priceFen,platform)||
+      (gateway.supports&&!gateway.supports(product,platform,price)))
+      throw new Problem(403,'该商品在当前终端未开放购买')
+    // Storage recovery must not hold the database lock. Recheck the sale when creating the order.
+    await items.verifySale(candidate.file)
     const order=await book.checkout(buyer,product,platform,(version,existing)=>{
-      if(existing?.id!==orderId||(existing&&existing.version_id!==versionId)||version.id!==versionId||price!==(existing?.price??version.meta.priceFen))
+      if(!version.published||version.id!==versionId||version.meta.priceFen!==candidate.meta.priceFen||
+        existing?.id!==orderId||(existing&&existing.version_id!==versionId)||price!==(existing?.price??version.meta.priceFen))
         throw new Problem(409,'商品版本或价格已变化，请刷新订单')
-      if(!version.published||!purchasable(release,product,versionId,version.meta.kind,version.meta.priceFen,platform)||
-        (gateway.supports&&!gateway.supports(product,platform,price)))
-        throw new Problem(403,'该商品在当前终端未开放购买')
       return gateway.goodsId(product)
     })
     return {id:order.id,payment:await gateway.sign(order,sessionKey)}
@@ -101,7 +108,7 @@ export function registerCommerce(app:FastifyInstance,db:Database,release:Release
       const filter=recent?
         "state IN ('pending','closing') AND created_at>now()-interval '2 minutes'":
         "needs_review OR state IN ('pending','closing','paid','refunding')"
-      return (await db.query<Order>('SELECT * FROM orders WHERE '+filter+' ORDER BY created_at DESC')).rows
+      return (await db.query<{id:string}>('SELECT id FROM orders WHERE '+filter+' ORDER BY created_at DESC')).rows
     },async order=>{await sync(order)},()=>app.log.warn('订单核实失败，将自动重试'))
     app.addHook('onClose',async()=>{stop();await Promise.allSettled(inFlight.values())})
   }

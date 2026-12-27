@@ -17,5 +17,5 @@
     </view>
     <button class="primary" wx:if="{{item.resume}}" data-id="{{item.id}}" data-action="resume" bindtap="action" disabled="{{busy}}">继续支付</button>
   </view>
-  <view class="empty" wx:if="{{!rows.length}}">{{busy?'正在获取订单':'暂无订单'}}</view>
+  <view class="empty" wx:if="{{!(rows.length || error)}}">{{busy?'正在获取订单':'暂无订单'}}</view>
 </view>

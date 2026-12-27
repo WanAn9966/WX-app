@@ -17,6 +17,7 @@ export interface Order {
   trade:string|null
   goods_id?:string|null
   file_pending?:boolean|null
+  delivery_pending?:boolean|null
   needs_review?:boolean
 }
 

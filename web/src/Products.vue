@@ -4,7 +4,7 @@ import {ArrowLeft,ArrowRight,BookOpen,Check,ChevronRight,CloudUpload,FileArchive
 import Orders from './Orders.vue'
 import type {OrderRow} from '../../api/src/channel'
 import Authorize from './Authorize.vue'
-import type {Version} from '../../api/src/catalog'
+import type {OwnerVersion,Version} from '../../api/src/catalog'
 
 const labels = {draft:'草稿',preview:'展示中',offline:'已下架',blocked:'已停发'}
 const kinds = {project:'项目源码',interview:'面试题库',other:'其他资料'}
@@ -40,19 +40,24 @@ async function showOrders(){
   orders.value=await request('/owner/orders')
   screen.value='orders'
 }
-const rows=ref<Version[]>([]), id=ref(''), parent=ref('')
+const rows=ref<OwnerVersion[]>([]), id=ref(''), parent=ref('')
 const query=ref(''), filter=ref('all')
 const meta=ref(fresh()), amount=ref(''), tags=ref(''), reason=ref('')
-const selected=ref<File>(), fileInput=ref<HTMLInputElement>()
+const selected=ref<File>(), fileInput=ref<HTMLInputElement>(), invalidFile=ref(false)
 const current=computed(()=>rows.value.find(item=>item.id===id.value))
 const locked=computed(()=>!!current.value && current.value.state!=='draft')
 const shown=computed(()=>rows.value.filter(row=> (filter.value==='all'||row.state===filter.value)
   && [row.meta.title,...row.meta.tags].some(t=>t.toLowerCase().includes(query.value.toLowerCase().trim()))))
 const price=(fen:number)=>(fen/100).toFixed(2)
 const size=(n:number)=>n<1000000?Math.ceil(n/1000)+' KB':(n/1000000).toFixed(1)+' MB'
-const steps=computed(()=>[!!meta.value.title.trim(),!!(selected.value || (current.value?.file && !current.value.pending)),!!meta.value.preview.trim(),meta.value.approved])
+const replacementMissing=computed(()=>invalidFile.value||!!current.value?.pending&&!selected.value)
+const steps=computed(()=>[!!meta.value.title.trim(),!replacementMissing.value&&!!(selected.value||current.value?.file),!!meta.value.preview.trim(),meta.value.approved])
 const chosenName=computed(()=>selected.value?.name ?? current.value?.file?.filename)
 
+function discardStaleEdit(){
+  selected.value=undefined
+  screen.value='list'
+}
 async function request(url:string,body?:object){
   const options:RequestInit=body instanceof File?
     {method:'PUT',headers:{'content-type':'application/octet-stream'},body}:
@@ -61,6 +66,10 @@ async function request(url:string,body?:object){
   const data=await res.json()
   if(!res.ok){
     if(res.status===403 && url!=='/login') {screen.value='login'; rows.value=[]; orders.value=[]; selected.value=undefined}
+    if(res.status===409&&url.endsWith('/edit')){
+      discardStaleEdit()
+      await refresh()
+    }
     throw new Error(data.message)
   }
   return data
@@ -100,6 +109,7 @@ function back(){
 }
 function edit(row?:Version,upgrade=false){
   error.value=note.value=reason.value=''
+  invalidFile.value=false
   selected.value=undefined
   if(fileInput.value)fileInput.value.value=''
   id.value=row&&!upgrade?row.id:''
@@ -118,49 +128,74 @@ function choose(event:Event){
   const file=input.files?.[0]
   if(!file)return
   if(!/\.(zip|pdf)$/i.test(file.name)||!file.size||file.size>200000000){
+    invalidFile.value=true
     error.value='请选择非空且不超过 200 MB 的 ZIP 或 PDF'
     input.value=''
     return
   }
+  invalidFile.value=false
   selected.value=file
 }
+const validPrice=computed(()=>/^\d{1,6}(\.\d{1,2})?$/.test(amount.value)&&Number(amount.value)>0)
+const priceChanged=computed(()=>!validPrice.value||fen()!==current.value?.meta.priceFen)
 function fen(){
-  if(!/^\d{1,6}(\.\d{1,2})?$/.test(amount.value)||Number(amount.value)<=0)
+  if(!validPrice.value)
     throw new Error('请输入正数价格，最多两位小数')
   return Math.round(Number(amount.value)*100)
 }
-async function upload(op:'file'|'restore'){
+async function upload(op:'file'|'restore',revision:string){
   const file=selected.value
   if(!file)throw new Error('请先选择文件')
   note.value='正在上传并校验原件，请勿关闭页面'
-  await request('/owner/'+id.value+'/'+op+'?name='+encodeURIComponent(file.name),file)
-  selected.value=undefined
-  if(fileInput.value)fileInput.value.value=''
+  try{
+    const saved=await request('/owner/'+id.value+'/'+op+'?name='+encodeURIComponent(file.name)+'&revision='+encodeURIComponent(revision),file)
+    selected.value=undefined
+    if(fileInput.value)fileInput.value.value=''
+    return saved.revision
+  }catch(error){
+    // A failed transfer may have outlived another editor's successful save.
+    if(screen.value==='editor'){
+      discardStaleEdit()
+      await refresh()
+    }
+    throw error
+  }finally{note.value=''}
 }
 async function save(preview:boolean){
+  if(preview&&replacementMissing.value)throw new Error('请先选择有效的原件')
   if(!meta.value.title.trim())throw new Error('请填写商品标题')
   meta.value.priceFen=fen()
   meta.value.tags=tags.value.split(/[,，]/).map(t=>t.trim()).filter(Boolean)
+  let revision:string
   if(!id.value){
     const created=await request('/owner/drafts',{...meta.value,parentId:parent.value})
     id.value=created.id
-  }else await request('/owner/'+id.value+'/edit',{...meta.value,replacing:!!selected.value})
+    revision=created.revision
+  }else{
+    if(!current.value)throw new Error('请刷新页面后重新打开草稿')
+    const saved=await request('/owner/'+id.value+'/edit',{...meta.value,replacing:invalidFile.value||!!selected.value,revision:current.value.revision})
+    revision=saved.revision
+  }
+  if(selected.value)revision=await upload('file',revision)
   await refresh()
-  if(selected.value){
-    try{await upload('file')}finally{note.value='';await refresh()}
+  if(revision!==current.value?.revision){
+    discardStaleEdit()
+    throw new Error('草稿已更新，请重新打开后核对')
   }
   if(preview)await action('preview')
   else note.value='草稿已保存在本机'
 }
 async function action(type:string){
+  if(!current.value)throw new Error('请刷新页面后重新打开商品')
+  const revision=current.value.revision
   if(type==='restore') {
-    try{await upload('restore')}finally{note.value=''}
+    await upload('restore',revision)
   } else {
-    if(type==='publish'&&!window.confirm('确认向小程序用户公开该版本、样例和售后联系方式？购买仍受渠道配置限制。'))return
+    if(type==='publish'&&(priceChanged.value||!window.confirm('确认以 ¥'+price(fen())+' 展示该版本、样例和售后联系方式？购买仍受渠道配置限制。')))return
     if(type==='review'&&!window.confirm('已重新核实内容和授权，确认解除停发？解除后仍为下架状态。'))return
     if(type==='preview'&&!window.confirm('确认加入本机展示？同一商品的旧版将自动下架。'))return
     const body=type==='price'?{priceFen:fen()}:type==='review'?{approved:true}:{reason:reason.value}
-    await request('/owner/'+id.value+'/'+type,body)
+    await request('/owner/'+id.value+'/'+type,{...body,revision})
   }
   await refresh()
   if(current.value)edit(current.value)
@@ -196,12 +231,12 @@ async function action(type:string){
             <h2>{{rows.length?'没有符合条件的版本':'上架你的第一份资料'}}</h2>
             <p>{{rows.length?'更换关键词或查看全部状态':'准备一个 ZIP 或 PDF，再写一段给买家看的样例。'}}</p>
             <button v-if="rows.length" @click="query='';filter='all'">清除筛选</button>
-            <button v-else class="secondary" @click="edit()"><Plus/>创建草稿</button>
+            <button v-else class="secondary" :disabled="busy" @click="edit()"><Plus/>创建草稿</button>
           </div>
           <template v-else>
             <div class="data heading"><span>商品与原件</span><span>分类</span><span>版本</span><span>售价</span><span>状态</span></div>
             <TransitionGroup name="switch">
-              <button class="data record" v-for="row in shown" :key="row.id" @click="edit(row)">
+              <button class="data record" v-for="row in shown" :key="row.id" :disabled="busy" @click="edit(row)">
                 <span class="product"><i :class="{pdf:row.file?.filename.toLowerCase().endsWith('.pdf')}"><FileText v-if="row.file?.filename.toLowerCase().endsWith('.pdf')"/><FileArchive v-else/></i>
                   <span><b>{{row.meta.title}}</b><small>{{row.file?row.file.filename+'　'+size(row.file.bytes):'待上传原件'}}</small></span>
                 </span>
@@ -270,7 +305,7 @@ async function action(type:string){
               <template v-if="!locked">
                 <div class="line"><b>上架准备</b><small>仅本机展示</small></div>
                 <span v-for="(title,i) in ['商品标题','交付原件','文字样例','授权确认']" :key="title" :class="{checked:steps[i]}"><Check/>{{title}}</span>
-                <button class="primary" @click="run(()=>save(true))">保存并在本机展示</button>
+                <button class="primary" :disabled="replacementMissing" @click="run(()=>save(true))">保存并在本机展示</button>
                 <button class="secondary" @click="run(()=>save(false))">保存草稿</button>
               </template>
               <template v-else-if="current">
@@ -282,7 +317,8 @@ async function action(type:string){
                   <p v-if="!isApproved(current)">此版本或价格未登记，暂不对外展示</p>
                   <template v-else>
                     <p>{{config.sales?'购买范围取决于终端和道具配置':'新订单已关闭，仅供浏览'}}</p>
-                    <button v-if="!current.published" class="primary" @click="run(()=>action('publish'))">发布到小程序</button>
+                    <p v-if="priceChanged">{{current.published?'保存新售价后将暂停展示，需重新核对并发布':'请先保存新售价，再核对发布信息'}}</p>
+                    <button v-if="!current.published" :disabled="priceChanged" class="primary" @click="run(()=>action('publish'))">发布到小程序</button>
                   </template>
                 </template>
                 <button class="primary" @click="edit(current,true)"><Plus/>发布新版本草稿</button>

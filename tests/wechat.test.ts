@@ -37,3 +37,15 @@ it('公开入口只允许无路径的 HTTPS 域名',()=>{
   for(const bad of ['https://user@example.com','http://example.com','https://localhost','https://example.com/path','https://127.0.0.1','https://example.com/?q=x'])
     expect(()=>publicOrigin(bad)).toThrow()
 })
+
+it('拒绝无法用于正式小程序的域名，不把错误的域名配置带到线上',()=>{
+  const label='a'.repeat(63)
+  expect(publicOrigin('https://'+label+'.example.com')).toBe('https://'+label+'.example.com')
+  for(const host of ['-shop.example.com','shop-.example.com',label+'a.example.com',[label,label,label,label,'com'].join('.')])
+    expect(()=>publicOrigin('https://'+host),host).toThrow()
+})
+
+it('微信登录返回不完整的响应时不泄漏错误内容，也不当作买家登录错误',async()=>{
+  const exchange=codeExchange('app-id','test',async()=>new Response('broken private-session-key'))
+  await expect(exchange('code')).rejects.toMatchObject({statusCode:503,message:'微信服务不可用，请稍后重试'})
+})

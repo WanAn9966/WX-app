@@ -1,6 +1,9 @@
 import { PGlite } from '@electric-sql/pglite'
+import Fastify from 'fastify'
 import { readFile } from 'node:fs/promises'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { catalog } from '../api/src/catalog'
+import { registerCommerce } from '../api/src/commerce'
 import { orderBook, type Order } from '../api/src/orders'
 import { startReconciliation } from '../api/src/reconcile'
 
@@ -69,7 +72,7 @@ it('退款处理中与失败时保留权限，退款成功后旧通知不可恢�
   await book.applyVerified({...e,id:'late'})
   expect(await book.canRead('alice','v1')).toBe(false)
   const next=event(await buy())
-  await expect(book.applyVerified({...next,transaction:e.transaction})).rejects.toThrow()
+  await expect(book.applyVerified({...next,transaction:e.transaction})).rejects.toMatchObject({statusCode:409})
   await book.applyVerified(next)
   await book.applyVerified({...e,kind:'refunded',id:'repeat-refund'})
   expect(await book.canRead('alice','v1')).toBe(true)
@@ -80,6 +83,24 @@ it('先收到退款结果，后到的支付成功也不能授权',async()=>{
   await book.applyVerified({...e,kind:'refunded',id:'refund-first'})
   await book.applyVerified(e)
   expect(await book.canRead('alice','v1')).toBe(false)
+})
+
+it('第二轮退款查单即使复用相同结果编号也能更新状态，旧通知不能重放',async()=>{
+  const e=event(await buy())
+  const refund={...e,kind:'refunding' as const,id:'refund'}
+  const failed={...e,kind:'refund_failed' as const,id:'failed'}
+  await book.applyQuery(e)
+  await book.applyVerified(refund)
+  await book.applyQuery(failed)
+  await book.applyVerified(refund)
+  expect(await book.unsettled()).toEqual([])
+  for(let i=0;i<2;i++){
+    await book.applyQuery(refund)
+    expect(await book.unsettled()).toMatchObject([{state:'refunding'}])
+    await book.applyQuery(failed)
+    expect(await book.unsettled()).toEqual([])
+  }
+  expect(await book.canRead('alice','v1')).toBe(true)
 })
 
 it('每五分钟查单，首次网络失败后下一次补发',async()=>{
@@ -101,6 +122,29 @@ it('每五分钟查单，首次网络失败后下一次补发',async()=>{
   } finally { stop();vi.useRealTimers() }
 })
 
+it('批量查单排队期间另一路已确认付款，轮到该单时使用最新交易号',async()=>{
+  const target=await buy()
+  await db.query("UPDATE orders SET created_at=now()-interval '1 minute' WHERE id=$1",[target.id])
+  const first=await book.checkout('bob','book','android')
+  const identity={buyer:'alice',sessionKey:'test'}
+  const app=Fastify()
+  let trade:string|null|undefined
+  vi.useFakeTimers({toFake:['setInterval','clearInterval']})
+  try{
+    registerCommerce(app,db,{
+      appid:'test',origin:'https://shop.example.com',exchange:async()=>identity,approvals:[],sales:false,
+      gateway:{goodsId:()=>'unused',sign:async()=>({}),lookup:async order=>{
+        if(order.id===first.id)await book.applyQuery(event(target))
+        else trade=order.trade
+        return null
+      }}
+    },()=>identity,catalog(db,'unused'))
+    await vi.advanceTimersByTimeAsync(5000)
+    await vi.waitFor(()=>expect(trade).toBeDefined())
+    expect(trade).toBe('tx-'+target.id)
+  }finally{await app.close();vi.useRealTimers()}
+})
+
 it('关单后迟到通知等待复查，复查确认后才授权',async()=>{
   const e=event(await buy())
   await book.applyVerified({...e,id:'closed',kind:'closed'})
@@ -111,14 +155,29 @@ it('关单后迟到通知等待复查，复查确认后才授权',async()=>{
   expect(await book.canRead('alice','v1')).toBe(true)
 })
 
+it('迟到付款通知触发复查后，重复的查单关单结果也能解除复核',async()=>{
+  const e=event(await buy())
+  const closed={...e,id:'closed',kind:'closed' as const}
+  await book.applyQuery(closed)
+  await book.applyVerified(e)
+  expect(await book.unsettled()).toMatchObject([{state:'review'}])
+  await book.applyQuery(closed)
+  expect(await book.unsettled()).toEqual([])
+  expect((await buy()).id).not.toBe(e.orderId)
+})
+
 it('新单存在时保留旧单冲突，交由售后核实',async()=>{
   const e=event(await buy())
   await book.applyVerified({...e,id:'closed',kind:'closed'})
-  await buy()
+  const next=event(await buy())
   await book.applyVerified(e)
   await book.applyQuery(e)
   expect((await book.unsettled()).map(o=>o.state)).toContain('review')
   expect(await book.canRead('alice','v1')).toBe(false)
+  await book.applyQuery({...next,id:'next-closed',kind:'closed'})
+  await book.applyQuery(e)
+  expect(await book.unsettled()).toEqual([])
+  expect(await book.canRead('alice','v1')).toBe(true)
 })
 
 it('换版不改变旧单，停发时到账进入待售后清单',async()=>{

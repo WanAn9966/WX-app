@@ -53,12 +53,15 @@ test('店主按商品、订单号和状态查售后与传输记录',async({page,
     await other.goto(url+'/?pickup')
     await expect(other.getByAltText('下载二维码')).toBeVisible()
     expect((await other.request.post(session+'/file')).status()).toBe(403)
+    let requests=0
+    device.on('request',request=>{if(request.url()===session+'/file')requests++})
     const pending=device.waitForEvent('download')
-    await take.click()
+    await take.evaluate((button:HTMLButtonElement)=>{button.click();button.click()})
     const file=await pending
     const original=await page.request.get(url+'/owner/a/file')
     expect(original.ok()).toBe(true)
     expect(await readFile(await file.path())).toEqual(await original.body())
+    expect(requests).toBe(1)
     expect((await device.request.post(session+'/file')).status()).toBe(403)
     await other.close()
     await device.close()
@@ -124,7 +127,14 @@ test('公网根路径只展示独立取件页，隔离后台和未发布资料',
     owner.on('dialog',dialog=>dialog.accept())
     await owner.goto(local)
     await owner.getByRole('button',{name:/本机草稿/}).click({timeout:5000})
-    await owner.getByRole('button',{name:'发布到小程序'}).click({timeout:4000})
+    const price=owner.getByPlaceholder('0.00')
+    const publish=owner.getByRole('button',{name:'发布到小程序'})
+    await price.fill('18.80')
+    await expect(publish).toBeDisabled()
+    await expect(owner.getByText(/请先保存新售价/)).toBeVisible()
+    expect(await page.evaluate(async()=> (await fetch('/catalog')).json())).toEqual([])
+    await price.fill('9.90')
+    await publish.click({timeout:4000})
     await expect(owner.getByText('小程序已展示',{exact:true}).first()).toBeVisible()
     await expect.poll(()=>page.evaluate(async()=> (await fetch('/catalog')).json())).toMatchObject([{versionId,purchasable:false}])
     await owner.close()
@@ -152,12 +162,107 @@ test('公网根路径只展示独立取件页，隔离后台和未发布资料',
     expect((await post('/me/downloads/'+session+'/confirm',{order,code})).statusCode).toBe(200)
     const take=page.getByRole('button',{name:'下载原件'})
     await expect(take).toBeVisible()
+    await expect(page.locator('.pickup')).toContainText('1 KB')
     const download=page.waitForEvent('download')
     await take.click()
     const result=await download
     expect(result.suggestedFilename()).toBe('demo.zip')
     expect(await readFile(await result.path())).toEqual(bytes)
     expect(await page.evaluate(async id=>(await fetch('/sessions/'+id+'/file',{method:'POST'})).status,session)).toBe(403)
+  }finally{
+    await page.unrouteAll({behavior:'wait'})
+    await app.close()
+    await rm(root,{recursive:true,force:true})
+  }
+})
+
+test('两个窗口编辑同一草稿，旧窗口不能把旧说明与新原件一起展示',async({page})=>{
+  const root=await mkdtemp(join(tmpdir(),'study-edit-'))
+  const password='local-test'
+  const app=await createApp({root,password,web:true})
+  const newer=await page.context().newPage()
+  try{
+    const url=await app.listen({host:'127.0.0.1',port:0})
+    await page.request.post(url+'/login',{data:{password}})
+    const data={title:'编辑测试',kind:'project',version:'1.0',priceFen:990,tags:[],approved:true,
+      audience:'学习者',license:'个人学习',description:'旧原件说明',contents:'示例文本',environment:'解压软件',preview:'样例',contact:'店主'}
+    const id=(await (await page.request.post(url+'/owner/drafts',{data})).json()).id
+    const bytes=Buffer.from(zipSync({'sample.txt':Buffer.from('old')}))
+    expect((await page.request.put(url+'/owner/'+id+'/file?name=old.zip',{data:bytes,headers:{'content-type':'application/octet-stream'}})).ok()).toBe(true)
+    for(const tab of [page,newer]){
+      await tab.goto(url)
+      await tab.getByRole('button',{name:/编辑测试/}).click()
+    }
+    await newer.getByLabel('内容说明').fill('给新版配套的说明')
+    await newer.getByLabel('选择原件').setInputFiles({name:'empty.zip',mimeType:'application/zip',buffer:Buffer.alloc(0)})
+    await expect(newer.getByRole('button',{name:'保存并在本机展示'})).toBeDisabled()
+    await newer.getByRole('button',{name:'保存草稿'}).click()
+    await expect(newer.getByRole('status')).toContainText('草稿已保存在本机')
+    expect(await (await page.request.get(url+'/owner/items')).json()).toMatchObject([{pending:true,state:'draft',file:{filename:'old.zip'}}])
+    await newer.reload()
+    await newer.getByRole('button',{name:/编辑测试/}).click()
+    await expect(newer.getByRole('button',{name:'保存并在本机展示'})).toBeDisabled()
+    await newer.getByLabel('选择原件').setInputFiles({name:'new.zip',mimeType:'application/zip',
+      buffer:Buffer.from(zipSync({'project.txt':Buffer.from('v2'.repeat(40000))},{level:0}))})
+    await newer.getByRole('button',{name:'保存草稿'}).click()
+    await expect(newer.getByRole('status')).toContainText('草稿已保存在本机')
+    await page.getByLabel('商品标题').fill('旧窗口标题')
+    page.on('dialog',dialog=>dialog.accept())
+    let resume!:()=>void
+    const loading=new Promise<void>(resolve=>{resume=resolve})
+    await page.route('**/owner/items',async route=>{await loading;await route.continue()},{times:1})
+    try{
+      const edit=page.waitForResponse(url+'/owner/'+id+'/edit')
+      await page.getByRole('button',{name:'保存并在本机展示'}).click()
+      expect((await edit).status()).toBe(409)
+      await expect(page.getByRole('button',{name:/编辑测试/})).toBeDisabled()
+    }finally{resume()}
+    await expect(page.getByRole('status')).toContainText('刷新')
+    const records=await (await page.request.get(url+'/owner/items')).json()
+    expect(records).toMatchObject([{state:'draft',meta:{title:data.title,description:'给新版配套的说明'},file:{filename:'new.zip'}}])
+    expect(await (await page.request.get(url+'/catalog')).json()).toEqual([])
+  }finally{
+    await newer.close()
+    await app.close()
+    await rm(root,{recursive:true,force:true})
+  }
+})
+
+for(const status of [409,503])test('上传返回 '+status+' 时其他窗口已保存，必须重新打开草稿才能再提交',async({page})=>{
+  const root=await mkdtemp(join(tmpdir(),'study-slow-edit-'))
+  const password='local-test'
+  const app=await createApp({root,password,web:true,mirror:{
+    async put(_dir,file){if(file.filename==='slow.zip')throw new Error('镜像暂时不可用')},
+    async recover(){throw new Error('未预期的原件恢复')}
+  }})
+  try{
+    const url=await app.listen({host:'127.0.0.1',port:0})
+    await page.request.post(url+'/login',{data:{password}})
+    await page.goto(url)
+    await page.getByRole('button',{name:'新建商品'}).click()
+    await page.getByLabel('商品标题').fill('较早的上传')
+    await page.getByPlaceholder('0.00').fill('9.90')
+    const file=(text:string)=>Buffer.from(zipSync({'data.txt':Buffer.from(text)}))
+    await page.getByLabel('选择原件').setInputFiles({name:'slow.zip',mimeType:'application/zip',buffer:file('old')})
+    await page.route('**/owner/*/file?*',async route=>{
+      const failed=status===503?await route.fetch():undefined
+      const [item]=await (await page.request.get(url+'/owner/items')).json()
+      const path=url+'/owner/'+item.id
+      const update=await page.request.post(path+'/edit',{data:{...item.meta,title:'另一窗口已保存',replacing:true}})
+      expect(update.ok()).toBe(true)
+      const upload=await page.request.put(path+'/file?name=latest.zip',{data:file('latest'),headers:{'content-type':'application/octet-stream'}})
+      expect(upload.ok()).toBe(true)
+      if(failed)await route.fulfill({response:failed})
+      else await route.continue()
+    },{times:1})
+    const result=page.waitForResponse(r=>r.request().method()==='PUT')
+    await page.getByRole('button',{name:'保存草稿'}).click()
+    expect((await result).status()).toBe(status)
+    await expect(page.getByRole('button',{name:'保存草稿'})).toHaveCount(0)
+    await page.getByRole('button',{name:/另一窗口已保存/}).click()
+    await expect(page.getByLabel('商品标题')).toHaveValue('另一窗口已保存')
+    await expect(page.locator('.details')).toContainText('latest.zip')
+    await expect(page.getByLabel('选择原件')).toHaveValue('')
   }finally{
     await page.unrouteAll({behavior:'wait'})
     await app.close()

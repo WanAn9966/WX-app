@@ -1,22 +1,31 @@
-import {canPay,catalog,Item,message,Order,orders,purchase,signedIn,statuses} from '../../client'
+import {activeOrder,canPay,catalog,Item,message,Order,orders,purchase,signedIn,statuses,syncOrders,unsettled} from '../../client'
 
 Page({
   id:'',
+  revision:0,
   data:{item:null as Item|null,owned:null as Order|null,busy:false,loading:true,error:'',payable:false},
   onLoad({id}){if(id)this.id=id},
+  onUnload(){this.revision++},
   async onShow(){
     if(this.data.busy)return
-    this.setData({loading:true,error:'',owned:null,item:null})
+    const revision=++this.revision
+    this.setData({loading:true,error:'',owned:null,item:null,payable:false})
     try{
       const item=(await catalog()).find(item=>item.id===this.id)
+      if(this.revision!==revision)return
       if(!item)throw new Error('资料已下架，请到已购查看购买记录')
-      this.setData({item,payable:item.purchasable&&canPay()})
+      this.setData({item})
       if(signedIn()){
-        const owned=(await orders()).find(row=>row.product===this.id&&row.readable)
-        if(owned)this.setData({owned})
+        let row=activeOrder(await orders(),this.id)
+        if(this.revision!==revision)return
+        if(row&&!row.readable&&unsettled(row))row=activeOrder(await syncOrders(row.id),this.id)
+        if(this.revision!==revision)return
+        if(row?.readable)return this.setData({owned:row})
+        if(row)return this.setData({error:'订单 '+row.id+' '+statuses[row.state]+'，请勿重复支付'})
       }
-    }catch(error){this.setData({error:message(error)})}
-    finally{this.setData({loading:false})}
+      this.setData({payable:item.purchasable&&canPay()})
+    }catch(error){if(this.revision===revision)this.setData({error:message(error)})}
+    finally{if(this.revision===revision)this.setData({loading:false})}
   },
   async buy(){
     const {busy,item,payable,owned}=this.data
@@ -24,9 +33,9 @@ Page({
     this.setData({busy:true,error:''})
     try{
       const row=await purchase(item)
-      if(row?.readable)this.setData({owned:row})
-      else if(row)this.setData({error:statuses[row.state]})
-    }catch(error){this.setData({error:message(error)})}
+      if(row?.readable)this.setData({owned:row,payable:false})
+      else if(row)this.setData({error:statuses[row.state],payable:row.state==='closed'||row.state==='refunded'})
+    }catch(error){this.setData({error:message(error),payable:false})}
     finally{this.setData({busy:false})}
   },
   download(){

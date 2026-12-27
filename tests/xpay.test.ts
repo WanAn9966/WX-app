@@ -98,6 +98,22 @@ it('凭证失效后重新查单会换取新凭证，补报发货失败保留重�
   expect(http).toHaveBeenCalledTimes(6)
 })
 
+it('已确认发货后再次查到旧的待发货快照，不重复补报',async()=>{
+  const gateway=configuredXpay(config)!
+  const confirmed={...paid,delivery_pending:false}
+  const http=mockWechat(token,ok(),{errcode:0})
+  expect(await gateway.lookup(confirmed)).toMatchObject({kind:'paid'})
+  await gateway.delivered!(confirmed)
+  expect(http).toHaveBeenCalledTimes(2)
+})
+
+it('网关返回非法 JSON 时只暴露统一错误，不携带渠道响应正文',async()=>{
+  vi.stubGlobal('fetch',async()=>new Response('private-response-is-not-json'))
+  await expect(configuredXpay(config)!.lookup(order)).rejects.toMatchObject({
+    statusCode:502,message:'微信查单未能核实，请稍后重试'
+  })
+})
+
 it('只允许明确待付且无实付的订单续签，旧道具不受新映射影响',async()=>{
   const gateway=configuredXpay({...config,STUDY_XPAY_PRODUCTS:'{"book":"goods02"}'})!
   mockWechat(token,ok({status:1,paid_fee:0}),ok({status:6}),ok({status:1}),ok({product_id:'goods01'}))
@@ -113,4 +129,11 @@ it('首次核实时已进入退款流程或退款失败，保留待复核状态�
   const gateway=configuredXpay(config)!
   mockWechat(token,ok({status:5}),ok({status:7}),ok({status:8,left_fee:50}))
   for(let i=0;i<3;i++)expect(await gateway.lookup(order)).toBe('review')
+})
+
+it('退款失败后原件仍待修复，下一次查单仍能重试文件验证',async()=>{
+  const gateway=configuredXpay(config)!
+  mockWechat(token,ok({status:7}),ok({status:7}))
+  expect(await gateway.lookup({...paid,file_pending:true})).toMatchObject({kind:'refund_failed'})
+  expect(await gateway.lookup({...paid,file_pending:false})).toBeNull()
 })

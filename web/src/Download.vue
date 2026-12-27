@@ -4,10 +4,13 @@ import {Layers,RefreshCw,Download,ShieldCheck} from 'lucide-vue-next'
 import QRCode from 'qrcode'
 
 defineProps<{external?:boolean}>()
-const id=ref(''),code=ref(''),qr=ref(''),filename=ref(''),message=ref('')
+const id=ref(''),code=ref(''),qr=ref(''),message=ref('')
+const file=ref<{filename:string;bytes:number}>()
+const size=(n:number)=>n<1000000?Math.ceil(n/1000)+' KB':(n/1000000).toFixed(1)+' MB'
 const state=ref('loading'), now=ref(Date.now()),expiry=ref(0)
 const left=computed(()=>Math.max(0,Math.ceil((expiry.value-now.value)/1000)))
 let timer:number
+let polling:string|undefined
 const path=()=>'/sessions/'+id.value
 function stop(text:string){
   state.value='end'
@@ -16,17 +19,23 @@ function stop(text:string){
 }
 async function tick(){
   now.value=Date.now()
-  if(!['waiting','ready'].includes(state.value))return
   const current=id.value
+  const active=()=>current===id.value && ['waiting','ready'].includes(state.value)
+  if(!active()||polling===current)return
+  polling=current
   try{
     const res=await fetch(path())
     const data=await res.json()
-    if(current!==id.value || !['waiting','ready'].includes(state.value))return
+    if(!active())return
     if(!res.ok)return stop(data.message)
+    if(data.state==='ready'){
+      if(!data.filename||!Number.isSafeInteger(data.bytes)||data.bytes<1)return stop('原件信息不完整，请联系店主')
+      file.value={filename:data.filename,bytes:data.bytes}
+    }
     state.value=data.state
     expiry.value=data.expires
-    filename.value=data.filename
-  }catch{if(id.value===current)stop('连接中断，请重新生成二维码')}
+  }catch{if(active())stop('连接中断，请重新生成二维码')}
+  finally{if(polling===current)polling=undefined}
 }
 async function refresh(){
   window.clearInterval(timer)
@@ -46,21 +55,25 @@ async function refresh(){
   }catch{stop('无法生成二维码，请检查网络后重试')}
 }
 async function cancel(){
+  const current=id.value
   stop('本次取件已取消')
   try{
     const res=await fetch(path()+'/cancel',{method:'POST'})
     if(!res.ok)throw new Error()
-  }catch{message.value='无法确认取消，请刷新二维码'}
+  }catch{if(current===id.value)message.value='无法确认取消，请刷新二维码'}
 }
 async function take(){
+  if(state.value!=='ready'||!file.value)return
   window.clearInterval(timer)
   state.value='sending'
   try{
     const res=await fetch(path()+'/file',{method:'POST'})
     if(!res.ok)return stop((await res.json()).message)
+    const blob=await res.blob()
+    if(blob.size!==file.value.bytes)return stop('传输中断，请重新授权')
     const link=document.createElement('a')
-    link.href=URL.createObjectURL(await res.blob())
-    link.download=filename.value
+    link.href=URL.createObjectURL(blob)
+    link.download=file.value.filename
     link.click()
     setTimeout(()=>URL.revokeObjectURL(link.href),60000)
     stop('已交给浏览器下载，请在下载记录中核对文件')
@@ -84,8 +97,8 @@ onUnmounted(()=>window.clearInterval(timer))
             <p>{{left}} 秒后失效</p>
             <details v-if="!external"><summary>无法扫码？查看请求编号</summary><p class="request">{{id}}</p></details>
           </template>
-          <template v-else-if="state==='ready'">
-            <ShieldCheck class="approved"/><h1>已获得单次授权</h1><p>{{filename}}</p>
+          <template v-else-if="state==='ready' && file">
+            <ShieldCheck class="approved"/><h1>已获得单次授权</h1><p>{{file.filename}}　{{size(file.bytes)}}</p>
             <p>请在 {{left}} 秒内开始下载</p>
             <button class="primary" @click="take"><Download/>下载原件</button>
           </template>

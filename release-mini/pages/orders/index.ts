@@ -6,6 +6,7 @@ Page({
   data:{rows:[] as Row[],busy:false,error:'',statuses},
   async refresh(){
     this.sale=[]
+    this.setData({rows:[]})
     const rows=(await orders()).map(row=>({...row,amount:money(row.price),resume:false}))
     this.setData({rows})
     if(!rows.some(row=>row.state==='pending')||!canPay())return

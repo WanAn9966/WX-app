@@ -19,6 +19,9 @@ export type Version = {
   meta:Meta; file:Original|null; pending:boolean; reason:string|null; shown_at:Date|null
 }
 
+export type OwnerVersion=Version&{revision:string}
+const changed=()=>new Problem(409,'版本已在其他窗口更新，请刷新页面后重新核对')
+
 function price(value:number) {
   if (!Number.isSafeInteger(value) || value < 1 || value > 99999999)
     throw new Problem(422,'请输入有效价格，最多两位小数')
@@ -47,7 +50,7 @@ export function catalog(db:Database, dir:string,mirror?:Mirror,release?:Release)
     }
   }
   async function find(id:string) {
-    const item = (await db.query<Version>('SELECT * FROM versions WHERE id=$1',[id])).rows[0]
+    const item = (await db.query<OwnerVersion>('SELECT *,xmin::text AS revision FROM versions WHERE id=$1',[id])).rows[0]
     if (!item) throw new Problem(404,'资料不存在')
     return item
   }
@@ -57,24 +60,42 @@ export function catalog(db:Database, dir:string,mirror?:Mirror,release?:Release)
     if (!meta.title) throw new Problem(422,'请填写标题')
     const id = randomUUID()
     const product = body.parentId ? (await find(body.parentId)).product : randomUUID()
-    await db.query('INSERT INTO versions(id, product, meta) VALUES ($1,$2,$3)',[id,product,JSON.stringify(meta)])
-    return {id}
+    const result=await db.query<{id:string;revision:string}>(
+      'INSERT INTO versions(id, product, meta) VALUES ($1,$2,$3) RETURNING id,xmin::text AS revision',[id,product,JSON.stringify(meta)])
+    return result.rows[0]
   }
 
-  async function upload(id:string, name:string, stream:Readable, size:number, restore:boolean) {
+  async function upload(id:string, name:string, stream:Readable, size:number, restore:boolean, expectedRevision?:string) {
     const row = await find(id)
+    if(expectedRevision!==undefined&&expectedRevision!==row.revision)throw changed()
     if (restore && !row.file) throw new Problem(409,'没有可恢复的原件')
     if (!restore && row.state !== 'draft') throw new Problem(409,'换文件请新建版本')
-    if (!restore && row.file) await db.query("UPDATE versions SET pending=true WHERE id=$1 AND state='draft'",[id])
+    // A later edit or upload changes xmin, so the older stream cannot commit its file.
+    let revision:string|undefined
+    if(!restore){
+      const started=await db.query<{revision:string}>(
+        "UPDATE versions SET pending=true WHERE id=$1 AND state='draft' AND xmin::text=$2 RETURNING xmin::text AS revision",[id,row.revision])
+      if(!started.rows.length)throw changed()
+      revision=started.rows[0].revision
+    }
     const file = await save(dir,name,stream,size,restore && row.file ? row.file : undefined)
     if(mirror){
       await mirror.put(dir,file).catch(()=>{throw new Problem(503,'私有存储上传失败，请重新上传')})
     }
     if (!restore) {
-      const res = await db.query("UPDATE versions SET file=$2,pending=false WHERE id=$1 AND state='draft' RETURNING id",[id,JSON.stringify(file)])
-      if (!res.rows.length) throw new Problem(409,'版本状态发生变化，请刷新')
+      const res=await db.query<{revision:string}>(
+        "UPDATE versions SET file=$2,pending=false WHERE id=$1 AND state='draft' AND xmin::text=$3 RETURNING xmin::text AS revision",
+        [id,JSON.stringify(file),revision])
+      if (!res.rows.length) throw changed()
+      return {ok:true,revision:res.rows[0].revision}
     }
     return {ok:true}
+  }
+
+  async function verifySale(file:Original|null){
+    if(!file)throw new Problem(409,'该商品尚未准备好')
+    try{await original(file)}
+    catch{throw new Problem(503,'原件暂不可用，请稍后再购买')}
   }
 
   async function openOriginal(id:string) {
@@ -85,23 +106,27 @@ export function catalog(db:Database, dir:string,mirror?:Mirror,release?:Release)
     return {filename:row.file.filename,open:()=>createReadStream(path)}
   }
 
-  async function change(id:string, action:string, body: Meta & {reason?:string; replacing?:boolean}) {
+  async function change(id:string, action:string, body: Meta & {reason?:string; replacing?:boolean; revision?:string}) {
     if (action === 'publish'&&!release) throw new Problem(403,'尚未获准正式销售，仅可本机预览')
     return db.transaction(async tx => {
-      const row = (await tx.query<Version>('SELECT * FROM versions WHERE id=$1 FOR UPDATE',[id])).rows[0]
+      const row = (await tx.query<OwnerVersion>('SELECT *,xmin::text AS revision FROM versions WHERE id=$1 FOR UPDATE',[id])).rows[0]
       if (!row) throw new Problem(404,'资料不存在')
+      if(body?.revision!==undefined&&body.revision!==row.revision)throw changed()
       const {meta,file,state,product} = row
       if(action==='publish'&&state==='preview'){
         if(!approvalFor(release,id,meta.kind,meta.priceFen))throw new Problem(409,'该版本尚未登记审批信息或价格已变化')
         if(!file||!meta.approved||row.pending)throw new Problem(409,'请核对授权和原件')
         await original(file)
-        await tx.query('UPDATE versions SET published=true WHERE id=$1',[id])
+        await tx.query('UPDATE versions SET published=true,shown_at=now() WHERE id=$1 AND published IS NOT TRUE',[id])
       }else if (action === 'edit' && state === 'draft') {
         const next = metadata(body)
         if (!next.title) throw new Problem(422,'请填写标题')
-        await tx.query('UPDATE versions SET meta=$2,pending=pending OR $3 WHERE id=$1',[id,JSON.stringify(next),body.replacing===true])
+        const updated=await tx.query<{revision:string}>(
+          'UPDATE versions SET meta=$2,pending=pending OR $3 WHERE id=$1 RETURNING xmin::text AS revision',
+          [id,JSON.stringify(next),body.replacing===true])
+        return {ok:true,revision:updated.rows[0].revision}
       } else if (action === 'price') {
-        await tx.query('UPDATE versions SET meta=$2 WHERE id=$1',[id,JSON.stringify({...meta,priceFen:price(body.priceFen)})])
+        await tx.query('UPDATE versions SET meta=$2 WHERE id=$1',[id,JSON.stringify({...meta,priceFen:price(body?.priceFen)})])
       } else if (action === 'preview' && (state === 'draft' || state === 'offline')) {
         if (row.pending) throw new Problem(422,'替换尚未完成，请重新上传原件')
         if (!file || !meta.approved || fields.some(k=>!meta[k]))
@@ -114,9 +139,9 @@ export function catalog(db:Database, dir:string,mirror?:Mirror,release?:Release)
       } else if (action === 'offline' && state === 'preview') {
         await tx.query("UPDATE versions SET state='offline',reason='店主普通下架' WHERE id=$1",[id])
       } else if (action === 'block' && (state === 'preview'||state === 'offline')) {
-        if (typeof body.reason !== 'string' || !body.reason.trim()) throw new Problem(422,'请说明停发原因')
+        if (typeof body?.reason !== 'string' || !body.reason.trim()) throw new Problem(422,'请说明停发原因')
         await tx.query("UPDATE versions SET state='blocked',reason=$2 WHERE id=$1",[id,body.reason.trim()])
-      } else if (action === 'review' && state === 'blocked' && body.approved === true) {
+      } else if (action === 'review' && state === 'blocked' && body?.approved === true) {
         if (!file) throw new Problem(409,'未找到原件')
         await original(file)
         await tx.query("UPDATE versions SET state='offline',reason='已复核，原停发原因：'||reason WHERE id=$1",[id])
@@ -138,6 +163,6 @@ export function catalog(db:Database, dir:string,mirror?:Mirror,release?:Release)
       return {...info,...(external?{versionId:id}:{}),...visual[meta.kind],id:product,bytes:file.bytes,filename:file.filename,publishedAt:shown_at.toISOString()}
     })
   }
-  return {create,change,upload,openOriginal,visible,
-    list:async () => (await db.query<Version>('SELECT * FROM versions ORDER BY created_at DESC')).rows}
+  return {create,change,upload,openOriginal,verifySale,visible,
+    list:async () => (await db.query<OwnerVersion>('SELECT *,xmin::text AS revision FROM versions ORDER BY created_at DESC')).rows}
 }

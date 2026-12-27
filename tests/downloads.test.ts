@@ -1,7 +1,12 @@
 import { PGlite } from '@electric-sql/pglite'
 import { beforeAll,afterAll,it,expect } from 'vitest'
-import {readFile} from 'node:fs/promises'
-import { downloads } from '../api/src/downloads'
+import Fastify from 'fastify'
+import {createReadStream} from 'node:fs'
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {catalog} from '../api/src/catalog'
+import {downloads,registerDownloads} from '../api/src/downloads'
 
 const db=new PGlite()
 let now=100
@@ -49,12 +54,69 @@ it('原件待修复时校验、领取和开始传输均被阻止',async()=>{
     await pending(false)
     await sessions.confirm(s.id,s.code,'o','alice')
     await pending(true)
+    await expect(sessions.status(s.id,'original')).rejects.toThrow()
     await expect(sessions.claim(s.id,'original')).rejects.toThrow()
     await pending(false)
     await sessions.claim(s.id,'original')
     await pending(true)
     await expect(sessions.start(s.id)).rejects.toThrow()
   }finally{await pending(false)}
+})
+
+it('仅确认后展示文件名与大小，退款处理中仍可取件，退款完成立即撤销展示',async()=>{
+  const s=await create()
+  expect(await sessions.status(s.id,'original')).toMatchObject({state:'waiting',filename:null,bytes:null})
+  await sessions.confirm(s.id,s.code,'o','alice')
+  try{
+    await db.exec("UPDATE orders SET state='refunding' WHERE id='o'")
+    expect(await sessions.status(s.id,'original')).toMatchObject({state:'ready',filename:'demo.pdf',bytes:40})
+    await db.exec("UPDATE orders SET state='refunded' WHERE id='o'")
+    await expect(sessions.status(s.id,'original')).rejects.toThrow()
+  }finally{await db.exec("UPDATE orders SET state='paid' WHERE id='o'")}
+})
+
+it.each(['刷新','取消'])('%s二维码使正在校验的请求失效，并保留中断记录',async action=>{
+  const s=await create()
+  await sessions.confirm(s.id,s.code,'o','alice')
+  await sessions.claim(s.id,'original')
+  if(action==='刷新')await create()
+  else await sessions.cancel(s.id,'original')
+  await expect(sessions.start(s.id)).rejects.toThrow()
+  expect((await sessions.history())[0].state).toBe('interrupted')
+})
+
+it('开始传输后刷新和超时都不会中断原件',async()=>{
+  const s=await create()
+  await sessions.confirm(s.id,s.code,'o','alice')
+  await sessions.claim(s.id,'original')
+  await sessions.start(s.id)
+  now+=300000
+  await create()
+  await expect(sessions.cancel(s.id,'original')).rejects.toThrow()
+  await sessions.finish(s.id,true)
+  expect((await sessions.history())[0].state).toBe('finished')
+})
+
+it('校验后读取流提前结束时，即使连接正常关闭也记录中断',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'study-short-file-'))
+  const app=Fastify()
+  try{
+    const path=join(root,'demo.pdf')
+    await writeFile(path,Buffer.alloc(40))
+    const items=catalog(db,root)
+    items.openOriginal=async()=>({filename:'demo.pdf',open:()=>createReadStream(path,{end:19})})
+    registerDownloads(app,db,items)
+    const opened=await app.inject({method:'POST',url:'/sessions'})
+    const {id,code}=opened.json()
+    const cookie=String(opened.headers['set-cookie']).split(';')[0]
+    await downloads(db).confirm(id,code,'o','alice')
+    const response=await app.inject({method:'POST',url:'/sessions/'+id+'/file',headers:{cookie}})
+    expect(response.rawPayload).toHaveLength(20)
+    expect((await sessions.history())[0].state).toBe('interrupted')
+  }finally{
+    await app.close()
+    await rm(root,{recursive:true,force:true})
+  }
 })
 
 it('错误校验码、未购账号和其他浏览器均无权领取，并发仅成功一次',async()=>{
@@ -103,5 +165,6 @@ it('紧急停发使店主授权失效，退款后重购也不能复用旧授权'
   await db.exec(`UPDATE orders SET state='refunded';
     INSERT INTO orders(id,buyer,product,version_id,price,license,platform,state,trade)
     VALUES ('o2','alice','p','v1',990,'个人使用','android','paid','new')`)
+  await expect(sessions.status(b.id,'original')).rejects.toThrow()
   await expect(sessions.claim(b.id,'original')).rejects.toThrow()
 })

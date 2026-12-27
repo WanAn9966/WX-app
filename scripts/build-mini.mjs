@@ -8,7 +8,8 @@ export function buildMini(out,env){
   const appid=env.STUDY_WECHAT_APP_ID
   if(!/^wx[0-9a-f]{16}$/.test(appid))throw Error('请设置已注册的 STUDY_WECHAT_APP_ID')
   const origin=env.STUDY_PUBLIC_ORIGIN
-  if(!/^https:\/\/(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$/.test(origin)||new URL(origin).origin!==origin)
+  if(!origin||origin.length>'https://'.length+253||
+    !/^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(origin)||new URL(origin).origin!==origin)
     throw Error('STUDY_PUBLIC_ORIGIN 需为 HTTPS 域名，不含路径、端口或末尾斜线')
   const dir=dirname(out)
   mkdirSync(dir,{recursive:true})

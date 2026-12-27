@@ -39,7 +39,8 @@ export function configuredXpay(config:NodeJS.ProcessEnv):PaymentGateway|undefine
     if(!res.ok)throw invalid()
     const payload=await res.text()
     if(!payload&&path.startsWith('/xpay/notify_provide_goods?'))return {errcode:0}
-    const data=JSON.parse(payload)
+    let data
+    try{data=JSON.parse(payload)}catch{throw invalid()}
     if([40001,40014,42001].includes(data?.errcode))cached=undefined
     if(!data||typeof data!=='object'||Array.isArray(data)||(data.errcode!==undefined&&data.errcode!==0))throw invalid()
     return data
@@ -91,9 +92,10 @@ export function configuredXpay(config:NodeJS.ProcessEnv):PaymentGateway|undefine
       if(!order.trade&&[5,7,8].includes(row.status)&&!(row.status===8&&row.left_fee===0))return 'review'
       if(row.status===8)return row.left_fee===0?{...event,kind:'refunded',transaction}:null
       if(row.status===5)return order.state==='paid'?{...event,kind:'refunding',transaction}:null
-      if(row.status===7)return order.state==='refunding'?{...event,kind:'refund_failed',transaction}:null
+      if(row.status===7)return order.state==='refunding'||(order.state==='paid'&&order.file_pending)
+        ?{...event,kind:'refund_failed',transaction}:null
       if(row.left_fee!==order.price)throw invalid()
-      if(row.status===2)pending.set(order.id,transaction)
+      if(row.status===2&&order.delivery_pending!==false)pending.set(order.id,transaction)
       return {...event,kind:'paid',transaction}
     },
     async delivered(order){

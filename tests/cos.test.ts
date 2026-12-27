@@ -1,6 +1,6 @@
 import {it,expect} from 'vitest'
 import {createServer} from 'node:http'
-import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises'
+import {mkdtemp,readFile,rm,rmdir,writeFile} from 'node:fs/promises'
 import {createHash} from 'node:crypto'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
@@ -40,6 +40,7 @@ it('腾讯云 SDK 向本机测试端点写入私有原件，恢复时拒绝错�
     expect(key).toContain('originals/'+file.sha256)
     expect(content).toEqual(bytes)
     await rm(path)
+    await rmdir(root)
     await mirror.recover(root,file)
     expect(await readFile(path)).toEqual(bytes)
     content=Buffer.from('broken')

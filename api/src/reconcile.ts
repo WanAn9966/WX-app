@@ -1,8 +1,6 @@
-import type {Order} from './orders'
-
 export function startReconciliation(
-  orders:(recent:boolean)=>Promise<Order[]>,
-  sync:(order:Order)=>Promise<void>,
+  orders:(recent:boolean)=>Promise<{id:string}[]>,
+  sync:(order:{id:string})=>Promise<void>,
   report:(error:unknown)=>void
 ){
   let stopped=false

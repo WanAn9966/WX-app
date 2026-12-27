@@ -4,14 +4,15 @@ Page({
   data:{items:[] as Order[],busy:false,error:'',pending:false},
   async onShow(){
     if(this.data.busy)return
-    this.setData({busy:true,error:'',items:[]})
+    this.setData({busy:true,error:'',items:[],pending:false})
     try{
       let rows=await orders()
       const pending=rows.filter(unsettled)
       if(pending.length){
         const checked=await Promise.allSettled(pending.map(row=>update(row.id,'sync')))
-        if(checked.some(res=>res.status==='rejected'))this.setData({error:'有订单尚未核实，请稍后刷新'})
         rows=await orders()
+        if(checked.some((res,i)=>res.status==='rejected'&&rows.some(row=>row.id===pending[i].id&&unsettled(row))))
+          this.setData({error:'有订单尚未核实，请稍后刷新'})
       }
       this.setData({items:rows.filter(row=>row.readable),pending:rows.some(unsettled)})
     }catch(error){this.setData({error:message(error)})}

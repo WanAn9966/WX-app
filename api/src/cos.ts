@@ -1,6 +1,6 @@
 import COS from 'cos-nodejs-sdk-v5'
 import {createReadStream,createWriteStream} from 'node:fs'
-import {mkdtemp,rename,rm} from 'node:fs/promises'
+import {mkdir,mkdtemp,rename,rm} from 'node:fs/promises'
 import {join} from 'node:path'
 import {verify,type Original} from './storage'
 
@@ -28,6 +28,7 @@ export function cosMirror(client:COS,Bucket:string,Region:string){
     },
     async recover(dir:string,file:Original){
       const params=object(file)
+      await mkdir(dir,{recursive:true,mode:0o700})
       const staging=await mkdtemp(join(dir,'recover-'))
       const Output=createWriteStream(join(staging,file.sha256),{mode:0o600})
       try{

@@ -40,18 +40,19 @@ export async function createApp({root,password,web=false,identify,postgres,mirro
     approvals:release?.approvals.map(a=>({versionId:a.versionId,priceFen:a.priceFen,kind:a.kind,platforms:a.platforms}))
   }))
   app.get('/owner/items',()=>items.list())
-  app.post<{Body:Parameters<typeof items.create>[0]}>('/owner/drafts',async (req,reply)=>{
+  const metadataLimit={bodyLimit:256*1024}
+  app.post<{Body:Parameters<typeof items.create>[0]}>('/owner/drafts',metadataLimit,async (req,reply)=>{
     const result = await items.create(req.body)
     return reply.code(201).send(result)
   })
-  app.post<{Params:{id:string;action:string};Body:Parameters<typeof items.change>[2]}>('/owner/:id/:action',
+  app.post<{Params:{id:string;action:string};Body:Parameters<typeof items.change>[2]}>('/owner/:id/:action',metadataLimit,
     req=>items.change(req.params.id,req.params.action,req.body))
   app.addContentTypeParser('application/octet-stream',(_,stream,done)=>done(null,stream))
-  app.put<{Params:{id:string;op:string};Querystring:{name:string};Body:Readable}>('/owner/:id/:op',req=>{
+  app.put<{Params:{id:string;op:string};Querystring:{name:string;revision?:string};Body:Readable}>('/owner/:id/:op',req=>{
     const {id,op} = req.params
     if (!['file','restore'].includes(op) || typeof req.query.name !== 'string' || req.headers['content-type'] !== 'application/octet-stream')
       throw new Problem(422,'请选择原件')
-    return items.upload(id,req.query.name,req.body,Number(req.headers['content-length']),op==='restore')
+    return items.upload(id,req.query.name,req.body,Number(req.headers['content-length']),op==='restore',req.query.revision)
   })
   app.get<{Params:{id:string}}>('/owner/:id/file',async(req,reply)=>{
     const {filename,open} = await items.openOriginal(req.params.id)

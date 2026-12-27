@@ -22,6 +22,7 @@
         <view class="muted">需使用电脑扫码下载</view>
         <button class="primary" wx:if="{{owned}}" bindtap="download">下载已购 v{{owned.version}}</button>
         <button class="primary" wx:elif="{{payable}}" bindtap="buy" disabled="{{busy}}">{{busy?'正在核对订单':'购买 ¥'+item.price}}</button>
+        <button class="link entering" wx:elif="{{error}}" bindtap="onShow">重新核对</button>
         <text class="muted" wx:else>此设备暂未开放购买</text>
       </view>
     </view>

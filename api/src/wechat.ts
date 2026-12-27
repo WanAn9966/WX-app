@@ -7,7 +7,8 @@ export type Exchange=(code:string)=>Promise<Login>
 
 export function publicOrigin(value:string){
   const url=new URL(value)
-  if(url.origin!==value||url.protocol!=='https:'||!/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(url.hostname)||url.port)
+  if(url.origin!==value||url.protocol!=='https:'||url.port||url.hostname.length>253||
+    !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(url.hostname))
     throw new Error('公开网址应为 HTTPS 域名，不包含路径或端口')
   return url.origin
 }
@@ -16,10 +17,11 @@ export function codeExchange(appid:string,secret:string,request=fetch):Exchange{
   return async code=>{
     const url=new URL('https://api.weixin.qq.com/sns/jscode2session')
     url.search=new URLSearchParams({appid,secret,js_code:code,grant_type:'authorization_code'}).toString()
+    const unavailable=()=>new Problem(503,'微信服务不可用，请稍后重试')
     const response=await request(url,{signal:AbortSignal.timeout(6000),redirect:'error'})
-      .catch(()=>{throw new Problem(503,'微信服务不可用，请稍后重试')})
-    if(!response.ok)throw new Problem(503,'微信服务不可用，请稍后重试')
-    const data=await response.json()
+      .catch(()=>{throw unavailable()})
+    if(!response.ok)throw unavailable()
+    const data=await response.json().catch(()=>{throw unavailable()})
     if(data?.errcode||typeof data?.openid!=='string'||!data.openid||typeof data.session_key!=='string'||!data.session_key)
       throw new Problem(401,'微信登录失败，请重新登录')
     return {buyer:data.openid,sessionKey:data.session_key}
