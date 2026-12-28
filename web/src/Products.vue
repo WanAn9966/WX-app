@@ -54,6 +54,9 @@ async function showOrders(){
   screen.value='orders'
 }
 const rows=ref<OwnerVersion[]>([]), id=ref(''), parent=ref('')
+let draftRevision:string|undefined
+let creating:(Version['meta'] & {parentId:string;draftId:string;replacing:boolean})|undefined
+const uploadWarning=ref('')
 const query=ref(''), filter=ref('all')
 const meta=ref(fresh()), amount=ref(''), tags=ref(''), reason=ref('')
 const selected=ref<File>(), fileInput=ref<HTMLInputElement>(), invalidFile=ref(false)
@@ -67,7 +70,7 @@ const replacementMissing=computed(()=>invalidFile.value||!!current.value?.pendin
 const steps=computed(()=>[
   {label:'标题与版本',done:!!meta.value.title.trim()&&!!meta.value.version.trim()},
   {label:'有效售价',done:validPrice.value},
-  {label:'交付原件',done:!replacementMissing.value&&!!(selected.value||current.value?.file)},
+  {label:uploadWarning.value?'原件待重传':'交付原件',done:!uploadWarning.value&&!replacementMissing.value&&!!(selected.value||current.value?.file)},
   {label:'文字样例',done:!!meta.value.preview.trim()},
   {label:'公开说明',done:fields.every(([key])=>meta.value[key].trim())},
   {label:'授权确认',done:meta.value.approved}
@@ -106,7 +109,8 @@ async function request(url:string,body?:object){
   const {res,data}=await readResponse(url,options)
   if(!res.ok){
     if(res.status===403 && url!=='/login') {screen.value='login'; rows.value=[]; orders.value=[]; selected.value=undefined}
-    if(res.status===409&&url.endsWith('/edit')){
+    if(url==='/owner/drafts'&&res.status<500)creating=undefined
+    if(res.status===409&&(url.endsWith('/edit')||url==='/owner/drafts')){
       discardStaleEdit()
       await refresh()
     }
@@ -158,6 +162,9 @@ function edit(row?:Version,upgrade=false){
   selected.value=undefined
   if(fileInput.value)fileInput.value.value=''
   id.value=row&&!upgrade?row.id:''
+  creating=undefined
+  draftRevision=current.value?.revision
+  uploadWarning.value=''
   parent.value=row&&upgrade?row.id:''
   meta.value=row?{...row.meta}:fresh()
   if(upgrade){meta.value.version='';meta.value.approved=false}
@@ -169,6 +176,7 @@ function edit(row?:Version,upgrade=false){
 }
 function choose(event:Event){
   const input=event.target as HTMLInputElement
+  uploadWarning.value=''
   selected.value=undefined
   error.value=note.value=''
   previousControl=input
@@ -216,6 +224,7 @@ function fen(){
 async function upload(op:'file'|'restore',revision:string){
   const file=selected.value
   if(!file)throw new Error('请先选择文件')
+  uploadWarning.value=''
   note.value='正在上传并校验原件，请勿关闭页面'
   try{
     const saved=await request('/owner/'+id.value+'/'+op+'?name='+encodeURIComponent(file.name)+'&revision='+encodeURIComponent(revision),file)
@@ -223,30 +232,50 @@ async function upload(op:'file'|'restore',revision:string){
     if(fileInput.value)fileInput.value.value=''
     return saved.revision
   }catch(error){
-    // A failed transfer may have outlived another editor's successful save.
-    if(screen.value==='editor'){
+    if(screen.value!=='editor')throw error
+    if(op==='restore'){
       discardStaleEdit()
       await refresh()
+      throw error
     }
-    throw error
+    // Keep the local file while offline. The next save must use the last acknowledged revision.
+    uploadWarning.value='草稿信息已保存。已保留所选文件，请在网络恢复后重新保存。'
+    try{await refresh()}
+    catch(refreshError){
+      if(screen.value!=='editor')throw refreshError
+      throw new Error('所选文件已保留，请重新保存')
+    }
+    if(current.value?.revision!==revision){
+      discardStaleEdit()
+      throw new Error('服务器上的草稿已更新，请重新打开并核对原件后再操作')
+    }
+    if(error instanceof Error)uploadWarning.value='草稿信息已保存。已保留所选文件。'+error.message
+    throw new Error('所选文件已保留，请核对后重新保存')
   }finally{note.value=''}
 }
 async function save(preview:boolean){
   meta.value.priceFen=fen()
   meta.value.tags=tags.value.split(/[,，]/).map(t=>t.trim()).filter(Boolean)
-  let revision:string
+  const replacing=invalidFile.value||!!selected.value
+  const needsEdit=!!id.value||!!creating
   if(!id.value){
-    const created=await request('/owner/drafts',{...meta.value,parentId:parent.value})
+    // Resend the same creation intent, then apply edits made while waiting for recovery.
+    if(!creating)creating={...meta.value,parentId:parent.value,draftId:crypto.randomUUID(),replacing}
+    const created=await request('/owner/drafts',creating)
     id.value=created.id
-    revision=created.revision
-  }else{
-    if(!current.value)throw new Error('请刷新页面后重新打开草稿')
-    const saved=await request('/owner/'+id.value+'/edit',{...meta.value,replacing:invalidFile.value||!!selected.value,revision:current.value.revision})
-    revision=saved.revision
+    draftRevision=created.revision
+    creating=undefined
+  }else if(!draftRevision){
+    throw new Error('请刷新页面后重新打开草稿')
   }
-  if(selected.value)revision=await upload('file',revision)
+  if(needsEdit){
+    const saved=await request('/owner/'+id.value+'/edit',{...meta.value,replacing,revision:draftRevision})
+    draftRevision=saved.revision
+  }
+  if(!draftRevision)throw new Error('未取得草稿修订号，请刷新后核对')
+  if(selected.value)draftRevision=await upload('file',draftRevision)
   await refresh()
-  if(revision!==current.value?.revision){
+  if(draftRevision!==current.value?.revision){
     discardStaleEdit()
     throw new Error('草稿已更新，请重新打开后核对')
   }
@@ -349,11 +378,13 @@ async function action(type:string){
               <CloudUpload/><b>{{chosenName || '选择 ZIP 或 PDF 文件'}}</b>
               <small v-if="selected">{{size(selected.size)}} · 保存时上传并校验</small>
               <small v-else>单个文件不超过 200 MB，保存时上传并校验</small>
-              <input type="file" :aria-invalid="invalidFile" v-bind="validation('file')" aria-label="选择原件" ref="fileInput" accept=".pdf,.zip" @change="choose">
+              <input type="file" :aria-invalid="invalidFile" :aria-describedby="uploadWarning?'upload-hint':invalidFile?'invalid-file':undefined"
+                v-bind="validation('file')" aria-label="选择原件" ref="fileInput" accept=".pdf,.zip" @change="choose">
             </label>
             <p v-if="issue?.field==='file'" id="field-error">{{issue.message}}</p>
-            <p v-if="invalidFile && !locked" class="field-error">请选择非空且不超过 200 MB 的 ZIP 或 PDF</p>
-            <p v-if="current?.pending" role="alert">替换原件尚未完成，请重新选择文件后保存。原文件不会随新说明展示。</p>
+            <p v-if="invalidFile && !locked" class="field-error" id="invalid-file">请选择非空且不超过 200 MB 的 ZIP 或 PDF</p>
+            <p v-if="uploadWarning" id="upload-hint" role="alert">{{uploadWarning}}</p>
+            <p v-else-if="current?.pending && !selected" role="alert">替换原件尚未完成，请重新选择文件后保存。原文件不会随新说明展示。</p>
             <div v-if="current?.file" class="details">
               <b>{{current.file.filename}}</b>　{{size(current.file.bytes)}}
               <small>SHA-256　{{current.file.sha256}}</small>

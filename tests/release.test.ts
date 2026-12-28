@@ -122,9 +122,6 @@ it('公开入口隔离店主，微信收款查单、发货重试、退款撤权�
     expect((await post(sync,alice)).statusCode).toBe(200)
     expect(delivered).toHaveBeenCalledTimes(2)
     expect(await list()).toMatchObject([{product:item.id,contact:'售后',readable:true,state:'paid',events:[{kind:'paid'}]}])
-    const refunding={...paid,id:'in-refund',kind:'refunding' as const}
-    lookup.mockResolvedValueOnce(refunding)
-    expect((await post(sync,alice)).statusCode).toBe(200)
     async function authorize(){
       const opened=await post('/sessions','')
       const session=opened.json()
@@ -132,10 +129,27 @@ it('公开入口隔离店主，微信收款查单、发货重试、退款撤权�
       expect((await post('/me/downloads/'+session.id+'/confirm',alice,{order:id,code:session.code})).statusCode).toBe(200)
       return ()=>app.inject({method:'POST',url:'/sessions/'+session.id+'/file',headers})
     }
+    const beforeSaleCheck=await authorize()
+    await writeFile(original,Buffer.alloc(bytes.length))
+    expect((await post('/me/orders',bob,cart)).statusCode).toBe(503)
+    expect(await ownerRows()).toHaveLength(1)
+    expect((await list())[0]).toMatchObject({state:'support',readable:false,reason:expect.stringContaining('原件')})
+    const blocked=(await post('/sessions','')).json()
+    expect((await post('/me/downloads/'+blocked.id+'/confirm',alice,{order:id,code:blocked.code})).statusCode).toBe(403)
+    await writeFile(original,bytes)
+    expect((await post(sync,alice)).statusCode).toBe(200)
+    expect((await list())[0]).toMatchObject({state:'paid',readable:true})
+    expect((await beforeSaleCheck()).statusCode).toBe(403)
+    const afterSaleCheck=await authorize()
+    expect((await afterSaleCheck()).rawPayload).toEqual(bytes)
+
+    const refunding={...paid,id:'in-refund',kind:'refunding' as const}
+    lookup.mockResolvedValueOnce(refunding)
+    expect((await post(sync,alice)).statusCode).toBe(200)
     const unused=await authorize(),take=await authorize()
     await writeFile(original,'damaged after authorization')
     expect((await take()).statusCode).toBe(409)
-    expect.soft((await list())[0]).toMatchObject({state:'support',readable:false,deliveryPending:false,downloads:[{state:'interrupted'}]})
+    expect.soft((await list())[0]).toMatchObject({state:'support',readable:false,deliveryPending:false,downloads:[{state:'interrupted'},{state:'finished'}]})
     const denied=(await post('/sessions','')).json()
     expect.soft((await post('/me/downloads/'+denied.id+'/confirm',alice,{order:id,code:denied.code})).statusCode).toBe(403)
     await writeFile(original,bytes)

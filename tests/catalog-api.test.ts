@@ -1,4 +1,5 @@
 import { beforeAll, afterAll, expect, it, vi } from 'vitest'
+import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -54,6 +55,18 @@ it('匿名、错误口令和跨站请求均不能管理商品', async () => {
   expect((await app.inject({method:'POST',url:'/owner/drafts',payload:input})).statusCode).toBe(403)
   expect((await app.inject({method:'POST',url:'/login',payload:{password:'bad'}})).statusCode).toBe(403)
   expect((await app.inject({method:'POST',url:'/owner/drafts',headers:{cookie,origin:'https://other.invalid'},payload:input})).statusCode).toBe(403)
+})
+
+it('已登记替换的草稿在原件传输失败后可以用原修订号安全重试',async()=>{
+  const {id,revision}=(await post('/owner/drafts',{...input,replacing:true,draftId:randomUUID()})).json()
+  const put=(payload:Buffer)=>app.inject({method:'PUT',url:'/owner/'+id+'/file?name=retry.zip&revision='+revision,
+    headers:{cookie,'content-type':'application/octet-stream'},payload})
+  expect((await put(Buffer.from('partial'))).statusCode).toBe(422)
+  expect((await post('/owner/'+id+'/preview')).statusCode).toBe(422)
+  const bytes=zip('complete')
+  expect((await put(bytes)).statusCode).toBe(200)
+  expect((await put(zip('late'))).statusCode).toBe(409)
+  expect((await read(id)).rawPayload).toEqual(bytes)
 })
 
 it('A01 空文件、超限、伪装、损坏与中断均不生成可预览原件', async () => {
@@ -125,6 +138,70 @@ it('A02 A07 换版和改价保留旧文件，公开字段不泄露原件，普�
   expect((await post('/owner/'+id+'/review',{approved:true})).statusCode).toBe(200)
   expect(await catalog()).toEqual([])
   expect((await read(id)).rawPayload).toEqual(first)
+})
+
+it('草稿创建响应丢失后并发重试只创建一个商品，保留待上传状态与版本号',async()=>{
+  const count=(await list()).length
+  const draftId=randomUUID()
+  const body={...input,draftId,replacing:true}
+  const requests=await Promise.all([post('/owner/drafts',body),post('/owner/drafts',body)])
+  expect(requests.map(r=>r.statusCode)).toEqual([201,201])
+  const first={id:draftId,revision:expect.any(String)}
+  expect(requests.map(r=>r.json())).toEqual(expect.arrayContaining([first,{...first,reused:true}]))
+  const rows=await list()
+  expect(rows).toHaveLength(count+1)
+  const row=rows.find((v:any)=>v.id===draftId)
+  expect(row).toMatchObject({state:'draft',pending:true,file:null,meta:input})
+  expect(row.product).not.toBe(draftId)
+  for(const res of requests)expect(res.json().revision).toBe(row.revision)
+  expect((await post('/owner/drafts',body)).json()).toEqual({id:draftId,revision:row.revision,reused:true})
+})
+
+it('旧客户端可分别新建同名商品，换版草稿只能复用原商品',async()=>{
+  const parentId=await draft(), other=await draft()
+  const rows=await list()
+  const product=rows.find((v:any)=>v.id===parentId).product
+  expect(rows.find((v:any)=>v.id===other).product).not.toBe(product)
+  const body={...input,parentId,draftId:randomUUID(),version:'2.0'}
+  const created=await post('/owner/drafts',body)
+  expect(created.statusCode).toBe(201)
+  expect((await post('/owner/drafts',body)).json()).toEqual({...created.json(),reused:true})
+  for(const parentId of [other,''])
+    expect((await post('/owner/drafts',{...body,parentId})).statusCode).toBe(409)
+  const after=await list()
+  expect(after).toHaveLength(rows.length+1)
+  expect(after.find((v:any)=>v.id===body.draftId)).toMatchObject({product,meta:{version:'2.0'}})
+})
+
+it('创建草稿重试拒绝覆盖不同内容、已有原件或已展示的版本',async()=>{
+  const draftId=randomUUID()
+  const body={...input,draftId}
+  await draft({draftId})
+  for(const changes of [{title:'另一份资料'},{replacing:true}])
+    expect((await post('/owner/drafts',{...body,...changes})).statusCode).toBe(409)
+  expect((await upload(draftId,zip('v1'))).statusCode).toBe(200)
+  expect((await post('/owner/drafts',body)).statusCode).toBe(409)
+  expect((await post('/owner/'+draftId+'/preview')).statusCode).toBe(200)
+  expect((await post('/owner/drafts',body)).statusCode).toBe(409)
+  expect((await list()).find((v:any)=>v.id===draftId)).toMatchObject({state:'preview',meta:input})
+  await post('/owner/'+draftId+'/offline')
+})
+
+it('另一个窗口已登记换件时，即使说明相同也不能复用初次创建的修订号',async()=>{
+  const body={...input,draftId:randomUUID(),replacing:true}
+  const first=(await post('/owner/drafts',body)).json()
+  const edit=await post('/owner/'+first.id+'/edit',{...input,replacing:true,revision:first.revision})
+  expect(edit.statusCode).toBe(200)
+  expect(edit.json().revision).not.toBe(first.revision)
+  expect((await post('/owner/drafts',body)).statusCode).toBe(409)
+  const put=await app.inject({method:'PUT',url:'/owner/'+first.id+'/file?name=other.zip&revision='+edit.json().revision,
+    headers:{cookie,'content-type':'application/octet-stream'},payload:zip('other')})
+  expect(put.statusCode).toBe(200)
+})
+
+it('创建草稿拒绝非 UUID v4 的 draftId',async()=>{
+  for(const draftId of [null,'','id','9be483e4-4dc2-118f-9d49-6ba95946a1d1',[randomUUID()]])
+    expect((await post('/owner/drafts',{...input,draftId})).statusCode).toBe(422)
 })
 
 it('中文商品信息在各字段允许长度内可创建及保存，超过单字段上限仍拒绝',async()=>{

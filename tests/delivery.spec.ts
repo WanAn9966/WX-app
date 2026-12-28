@@ -73,6 +73,66 @@ test.describe('店主编辑保护',()=>{
     await expect(page.getByRole('status')).toContainText('草稿已保存')
   })
 
+  test('上传断线且列表也不可用时保留文件，恢复后仍写入同一草稿',async({page})=>{
+    const url=new URL(page.url()).origin
+    const title=page.getByLabel('商品标题')
+    const file=page.getByLabel('选择原件')
+    const save=page.getByRole('button',{name:'保存草稿'})
+    await title.fill('断线上传')
+    await page.getByPlaceholder('0.00').fill('9.90')
+    const bytes=Buffer.from(zipSync({'demo.txt':Buffer.from('interrupted')}))
+    await file.setInputFiles({name:'retry.zip',mimeType:'application/zip',buffer:bytes})
+    await page.route('**/owner/items',route=>route.abort('internetdisconnected'))
+    await page.route('**/owner/*/file?*',route=>route.abort('internetdisconnected'),{times:1})
+    await save.tap()
+    await expect(page.getByRole('status')).toContainText('已保留',{timeout:2500})
+    await expect(file).toHaveAccessibleDescription(/草稿信息已保存/)
+    await expect(page.getByText('原件待重传')).toBeVisible()
+    await expect(file).toHaveValue(/retry\.zip$/)
+    await expect(title).toHaveValue('断线上传')
+    const [draft]=await (await page.request.get(url+'/owner/items')).json()
+    expect(draft.file).toBeNull()
+    await page.unroute('**/owner/items')
+    await title.fill('恢复后修改')
+    await save.tap()
+    await expect(page.getByRole('status')).toContainText('草稿已保存')
+    await expect(page.getByText('原件待重传')).toHaveCount(0)
+    expect(await (await page.request.get(url+'/owner/items')).json()).toMatchObject([
+      {id:draft.id,pending:false,meta:{title:'恢复后修改'},file:{filename:'retry.zip'}}
+    ])
+    expect(await (await page.request.get(url+'/owner/'+draft.id+'/file')).body()).toEqual(bytes)
+  })
+
+  test('新建响应丢失后修改并重试只生成一份草稿，再次新建使用独立编号',async({page})=>{
+    const url=new URL(page.url()).origin
+    const list=async()=> (await page.request.get(url+'/owner/items')).json()
+    const title=page.getByLabel('商品标题')
+    const save=page.getByRole('button',{name:'保存草稿'})
+    await title.fill('请求已写入')
+    await page.getByPlaceholder('0.00').fill('9.90')
+    await page.getByLabel('选择原件').setInputFiles({name:'kept.zip',mimeType:'application/zip',
+      buffer:Buffer.from(zipSync({'a.txt':Buffer.from('file')}))})
+    await page.route('**/owner/drafts',async route=>{
+      const res=await route.fetch()
+      expect(res.status()).toBe(201)
+      await route.abort('internetdisconnected')
+    },{times:1})
+    await save.tap()
+    await expect(page.getByRole('status')).toContainText('网络')
+    const [draft]=await list()
+    await title.fill('网络恢复后修改')
+    await save.tap()
+    await expect(page.getByRole('status')).toContainText('草稿已保存')
+    expect(await list()).toMatchObject([{id:draft.id,product:draft.product,meta:{title:'网络恢复后修改'},file:{filename:'kept.zip'}}])
+    await page.getByRole('button',{name:'资料管理',exact:true}).tap()
+    await page.getByRole('button',{name:'新建商品'}).tap()
+    await title.fill('网络恢复后修改')
+    await page.getByPlaceholder('0.00').fill('9.90')
+    await save.tap()
+    await expect(page.getByRole('status')).toContainText('草稿已保存')
+    expect(await list()).toHaveLength(2)
+  })
+
   test('保存请求断线时保留填写内容并提示核对结果',async({page})=>{
     await page.getByLabel('商品标题').fill('断线测试')
     await page.getByPlaceholder('0.00').fill('9.90')
@@ -342,6 +402,7 @@ test('两个窗口编辑同一草稿，旧窗口不能把旧说明与新原件�
     }
     await newer.getByLabel('内容说明').fill('给新版配套的说明')
     await newer.getByLabel('选择原件').setInputFiles({name:'empty.zip',mimeType:'application/zip',buffer:Buffer.alloc(0)})
+    await expect(newer.getByLabel('选择原件')).toHaveAccessibleDescription(/非空/)
     await expect(newer.getByRole('button',{name:'保存并在本机展示'})).toBeDisabled()
     await newer.getByRole('button',{name:'保存草稿'}).click()
     await expect(newer.getByRole('status')).toContainText('草稿已保存在本机')
@@ -351,6 +412,7 @@ test('两个窗口编辑同一草稿，旧窗口不能把旧说明与新原件�
     await expect(newer.getByRole('button',{name:'保存并在本机展示'})).toBeDisabled()
     await newer.getByLabel('选择原件').setInputFiles({name:'new.zip',mimeType:'application/zip',
       buffer:Buffer.from(zipSync({'project.txt':Buffer.from('v2'.repeat(40000))},{level:0}))})
+    await expect(newer.getByText(/请重新选择文件后保存/)).toHaveCount(0)
     await newer.getByRole('button',{name:'保存草稿'}).click()
     await expect(newer.getByRole('status')).toContainText('草稿已保存在本机')
     await page.getByLabel('商品标题').fill('旧窗口标题')

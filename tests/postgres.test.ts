@@ -1,4 +1,5 @@
-import {createHash} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
+import {catalog} from '../api/src/catalog'
 import {readFile,writeFile} from 'node:fs/promises'
 import {Client} from 'pg'
 import {it,expect,vi} from 'vitest'
@@ -44,6 +45,12 @@ it.skipIf(!url)('独立 PostgreSQL 从本机快照迁入，核对授权和订单
     try{
       expect((await store.db.query<{name:string}>('SELECT current_database() AS name')).rows[0].name).toBe(new URL(url!).pathname.slice(1))
       await expect(openStore(join(root,'second'),url)).rejects.toThrow(/使用中/)
+      const items=catalog(store.db,join(pg,'objects'))
+      const draft={...(await items.list())[0].meta,draftId:randomUUID(),replacing:true}
+      const first=await items.create(draft)
+      expect(await items.create(draft)).toMatchObject({...first,reused:true})
+      await items.change(first.id,'edit',draft)
+      await expect(items.create(draft)).rejects.toMatchObject({statusCode:409})
       const sessions=downloads(store.db)
       const session=await sessions.create('browser')
       await sessions.confirm(session.id,session.code,'DEMO-101','alice')

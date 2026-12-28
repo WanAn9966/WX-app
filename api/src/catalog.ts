@@ -56,14 +56,27 @@ export function catalog(db:Database, dir:string,mirror?:Mirror,release?:Release)
     return item
   }
 
-  async function create(body:Meta & {parentId?:string}) {
+  async function create(body:Meta & {parentId?:string;draftId?:string;replacing?:boolean}) {
     const meta = metadata(body)
     if (!meta.title) throw new Problem(422,'请填写标题')
-    const id = randomUUID()
-    const product = body.parentId ? (await find(body.parentId)).product : randomUUID()
-    const result=await db.query<{id:string;revision:string}>(
-      'INSERT INTO versions(id, product, meta) VALUES ($1,$2,$3) RETURNING id,xmin::text AS revision',[id,product,JSON.stringify(meta)])
-    return result.rows[0]
+    const {draftId,parentId}=body
+    const uuidV4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    if(draftId!==undefined&&(typeof draftId!=='string'||!uuidV4.test(draftId)))
+      throw new Problem(422,'草稿编号无效，请重新创建草稿')
+    const id=draftId===undefined?randomUUID():draftId
+    const product=parentId?(await find(parentId)).product:(draftId?'p-'+draftId:randomUUID())
+    const args=[id,product,JSON.stringify(meta),body.replacing===true]
+    type Created={id:string;revision:string}
+    const result=await db.query<Created>(`INSERT INTO versions(id,product,meta,pending,created_revision)
+      VALUES ($1,$2,$3,$4,pg_current_xact_id()::xid::text)
+      ON CONFLICT (id) DO NOTHING RETURNING id,xmin::text AS revision`,args)
+    if(result.rows.length)return result.rows[0]
+    // A second editor can reserve a different file without changing the metadata.
+    const existing=await db.query<Created>(`SELECT id,xmin::text AS revision FROM versions
+      WHERE id=$1 AND product=$2 AND meta=$3 AND pending=$4 AND state='draft' AND file IS NULL
+        AND created_revision=xmin::text`,args)
+    if(!existing.rows.length)throw changed()
+    return {...existing.rows[0],reused:true}
   }
 
   async function upload(id:string, name:string, stream:Readable, size:number, restore:boolean, expectedRevision?:string) {
@@ -71,9 +84,9 @@ export function catalog(db:Database, dir:string,mirror?:Mirror,release?:Release)
     if(expectedRevision!==undefined&&expectedRevision!==row.revision)throw changed()
     if (restore && !row.file) throw new Problem(409,'没有可恢复的原件')
     if (!restore && row.state !== 'draft') throw new Problem(409,'换文件请新建版本')
-    // A later edit or upload changes xmin, so the older stream cannot commit its file.
-    let revision:string|undefined
-    if(!restore){
+    // A revision already marked pending can be retried until one upload commits it.
+    let revision=row.revision
+    if(!restore&&(!row.pending||expectedRevision===undefined)){
       const started=await db.query<{revision:string}>(
         "UPDATE versions SET pending=true WHERE id=$1 AND state='draft' AND xmin::text=$2 RETURNING xmin::text AS revision",[id,row.revision])
       if(!started.rows.length)throw changed()
@@ -93,17 +106,8 @@ export function catalog(db:Database, dir:string,mirror?:Mirror,release?:Release)
     return {ok:true}
   }
 
-  async function verifySale(file:Original|null){
-    if(!file)throw new Problem(409,'该商品尚未准备好')
-    try{await original(file)}
-    catch{throw new Problem(503,'原件暂不可用，请稍后再购买')}
-  }
-
-  async function openOriginal(id:string) {
-    const row = await find(id)
-    if (row.state === 'blocked') throw new Problem(403,'原件已停发')
-    if (!row.file) throw new Problem(404,'尚未上传原件')
-    const path=await original(row.file).catch(async error=>{
+  function verifyVersionFile(id:string,file:Original){
+    return original(file).catch(async error=>{
       // A failed check affects every buyer of this version, including unused grants.
       if(release)await db.query(`WITH affected AS (
         UPDATE orders SET file_pending=true WHERE version_id=$1 AND state IN ('paid','refunding')
@@ -112,6 +116,19 @@ export function catalog(db:Database, dir:string,mirror?:Mirror,release?:Release)
         WHERE order_id IN (SELECT id FROM affected) AND state IN ('ready','sending') AND NOT started`,[id])
       throw error
     })
+  }
+
+  async function verifySale({id,file}:Version){
+    if(!file)throw new Problem(409,'该商品尚未准备好')
+    try{await verifyVersionFile(id,file)}
+    catch{throw new Problem(503,'原件暂不可用，请稍后再购买')}
+  }
+
+  async function openOriginal(id:string) {
+    const row = await find(id)
+    if (row.state === 'blocked') throw new Problem(403,'原件已停发')
+    if (!row.file) throw new Problem(404,'尚未上传原件')
+    const path=await verifyVersionFile(id,row.file)
     return {filename:row.file.filename,open:()=>createReadStream(path)}
   }
 

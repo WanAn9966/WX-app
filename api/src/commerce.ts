@@ -92,7 +92,7 @@ export function registerCommerce(app:FastifyInstance,db:Database,release:Release
       (gateway.supports&&!gateway.supports(product,platform,price)))
       throw new Problem(403,'该商品在当前终端未开放购买')
     // Storage recovery must not hold the database lock. Recheck the sale when creating the order.
-    await items.verifySale(candidate.file)
+    await items.verifySale(candidate)
     const order=await book.checkout(buyer,product,platform,(version,existing)=>{
       if(!version.published||version.id!==versionId||version.meta.priceFen!==candidate.meta.priceFen||
         existing?.id!==orderId||(existing&&existing.version_id!==versionId)||price!==(existing?.price??version.meta.priceFen))
