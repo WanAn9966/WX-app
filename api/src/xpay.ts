@@ -89,9 +89,10 @@ export function configuredXpay(config:NodeJS.ProcessEnv):PaymentGateway|undefine
       if(![2,4,5,7,8].includes(row.status))return null
       const transaction=row.wx_order_id
       if(!text(transaction)||(order.trade&&order.trade!==transaction)||row.paid_fee!==order.price)throw invalid()
-      if(!order.trade&&[5,7,8].includes(row.status)&&!(row.status===8&&row.left_fee===0))return 'review'
-      if(row.status===8)return row.left_fee===0?{...event,kind:'refunded',transaction}:null
-      if(row.status===5)return order.state==='paid'?{...event,kind:'refunding',transaction}:null
+      if(row.status===8)return row.left_fee===0?{...event,kind:'refunded',transaction}:'review'
+      if(!order.trade&&(row.status===5||row.status===7))return 'review'
+      if(row.status===5)return order.state==='paid'||(order.state==='refunding'&&order.file_pending)
+        ?{...event,kind:'refunding',transaction}:null
       if(row.status===7)return order.state==='refunding'||(order.state==='paid'&&order.file_pending)
         ?{...event,kind:'refund_failed',transaction}:null
       if(row.left_fee!==order.price)throw invalid()

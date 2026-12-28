@@ -82,8 +82,18 @@ it('仅确认关单和退款终态，处理中及部分退款不冒充全额退�
   expect(await gateway.lookup(order)).toMatchObject({kind:'closed'})
   expect(await gateway.lookup(paid)).toMatchObject({kind:'refunding'})
   expect(await gateway.lookup({...paid,state:'refunding'})).toMatchObject({kind:'refund_failed'})
-  expect(await gateway.lookup(paid)).toBeNull()
+  expect(await gateway.lookup(paid)).toBe('review')
   expect(await gateway.lookup(paid)).toMatchObject({kind:'refunded',transaction:'midas-1'})
+})
+
+it('已核实交易在部分退款或剩余金额不明时转复核，只有明确剩余零分才能撤权',async()=>{
+  const gateway=configuredXpay(config)!
+  const refunding={...paid,state:'refunding' as const}
+  mockWechat(token,...[400,undefined,'0',0].map(left_fee=>ok({status:8,left_fee})))
+  expect(await gateway.lookup(paid)).toBe('review')
+  expect(await gateway.lookup(refunding)).toBe('review')
+  expect(await gateway.lookup(refunding)).toBe('review')
+  expect(await gateway.lookup(refunding)).toMatchObject({kind:'refunded',transaction:'midas-1'})
 })
 
 it('凭证失效后重新查单会换取新凭证，补报发货失败保留重试机会',async()=>{
@@ -136,4 +146,12 @@ it('退款失败后原件仍待修复，下一次查单仍能重试文件验证'
   mockWechat(token,ok({status:7}),ok({status:7}))
   expect(await gateway.lookup({...paid,file_pending:true})).toMatchObject({kind:'refund_failed'})
   expect(await gateway.lookup({...paid,file_pending:false})).toBeNull()
+})
+
+it('退款中原件仍待核实时重复查单可重试文件验证，恢复后不重复处理',async()=>{
+  const gateway=configuredXpay(config)!
+  const refunding={...paid,state:'refunding' as const}
+  mockWechat(token,ok({status:5}),ok({status:5}))
+  expect(await gateway.lookup({...refunding,file_pending:true})).toMatchObject({kind:'refunding'})
+  expect(await gateway.lookup({...refunding,file_pending:false})).toBeNull()
 })

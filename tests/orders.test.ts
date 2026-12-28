@@ -1,11 +1,17 @@
 import { PGlite } from '@electric-sql/pglite'
 import Fastify from 'fastify'
-import { readFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { zipSync } from 'fflate'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { catalog } from '../api/src/catalog'
+import { registerOrders } from '../api/src/channel'
 import { registerCommerce } from '../api/src/commerce'
 import { orderBook, type Order } from '../api/src/orders'
 import { startReconciliation } from '../api/src/reconcile'
+import type { PaymentGateway } from '../api/src/xpay'
 
 const db = new PGlite()
 const book = orderBook(db)
@@ -76,6 +82,47 @@ it('退款处理中与失败时保留权限，退款成功后旧通知不可恢�
   await book.applyVerified(next)
   await book.applyVerified({...e,kind:'refunded',id:'repeat-refund'})
   expect(await book.canRead('alice','v1')).toBe(true)
+})
+
+it.each(['paid','refunding'])('%s 订单部分退款需复核，旧结果不清除提醒，全退后不得重开复核',async state=>{
+  const paid=event(await buy())
+  const refunding={...paid,kind:'refunding' as const,id:'refund'}
+  await book.applyQuery(paid)
+  if(state==='refunding')await book.applyQuery(refunding)
+  const lookup=vi.fn<PaymentGateway['lookup']>()
+  const app=Fastify()
+  const dir=await mkdtemp(join(tmpdir(),'study-review-'))
+  registerOrders(app,db,catalog(db,dir),undefined,{
+    appid:'test',origin:'https://shop.example.com',approvals:[],sales:false,
+    exchange:async()=>({buyer:'alice',sessionKey:'test'}),gateway:{lookup,goodsId:()=>'unused',sign:async()=>({})}
+  })
+  async function sync(result:Awaited<ReturnType<PaymentGateway['lookup']>>,status=200){
+    lookup.mockResolvedValueOnce(result)
+    const res=await app.inject({method:'POST',url:'/owner/orders/'+paid.orderId+'/sync'})
+    expect(res.statusCode).toBe(status)
+    return (await app.inject('/owner/orders')).json()
+  }
+  try{
+    const zip=zipSync({'sample.txt':Buffer.from('demo')})
+    const sha256=createHash('sha256').update(zip).digest('hex')
+    await db.query("UPDATE versions SET file=$1 WHERE id='v1'",[{filename:'demo.zip',bytes:zip.length,sha256}])
+    const review=[{id:paid.orderId,state:'review',reason:expect.stringContaining('退款'),readable:true}]
+    expect(await sync('review')).toMatchObject(review)
+    await db.query('UPDATE orders SET file_pending=true WHERE id=$1',[paid.orderId])
+    expect(await sync('review',503)).toMatchObject([{state:'review',readable:false,reason:expect.stringContaining('原件')}])
+    await writeFile(join(dir,sha256),zip)
+    expect(await sync('review')).toMatchObject(review)
+    expect(await sync(paid)).toMatchObject(review)
+    expect(await sync(refunding)).toMatchObject(review)
+    expect(await sync({...paid,id:'failed',kind:'refund_failed'})).toMatchObject(review)
+    expect(await book.canRead('alice','v1')).toBe(true)
+    await expect(buy()).rejects.toMatchObject({statusCode:409})
+    const refunded=[{id:paid.orderId,state:'refunded',readable:false,reason:null}]
+    expect(await sync({...paid,id:'full',kind:'refunded'})).toMatchObject(refunded)
+    expect(await sync('review')).toMatchObject(refunded)
+    expect(await sync(paid)).toMatchObject(refunded)
+    expect((await buy()).id).not.toBe(paid.orderId)
+  }finally{await app.close();await rm(dir,{recursive:true,force:true})}
 })
 
 it('先收到退款结果，后到的支付成功也不能授权',async()=>{

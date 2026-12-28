@@ -25,20 +25,18 @@ export function registerCommerce(app:FastifyInstance,db:Database,release:Release
     if(!event)return 'unknown' as const
     if(event==='unpaid')return 'unpaid' as const
     if(event==='review'){
-      await db.query("UPDATE orders SET needs_review=true WHERE id=$1 AND state IN ('pending','closing')",[order.id])
+      await db.query("UPDATE orders SET needs_review=true WHERE id=$1 AND NOT needs_review AND state IN ('pending','closing','paid','refunding')",[order.id])
+      if(order.trade&&order.file_pending&&(order.state==='paid'||order.state==='refunding'))await items.verifyOrderFile(order)
       return 'unknown' as const
     }
     if(event.orderId!==order.id)throw new Problem(409,'查单结果与订单不符')
     await book.applyQuery(event)
-    if(event.kind==='paid'||event.kind==='refund_failed'){
+    if(event.kind==='paid'||event.kind==='refund_failed'||(event.kind==='refunding'&&order.state==='refunding')){
       const updated=await find(order.id,order.buyer)
-      if(updated.state==='paid'&&updated.file_pending){
-        try{await items.openOriginal(updated.version_id)}
-        catch{throw new Problem(503,'付款已记录，原件待核实，请联系店主')}
-        await db.query('UPDATE orders SET file_pending=false WHERE id=$1',[order.id])
-      }
-      if(event.kind==='paid'&&gateway.delivered&&updated.state==='paid'&&updated.delivery_pending&&
-        await book.canRead(updated.buyer,updated.version_id)){
+      const notify=event.kind==='paid'&&updated.state==='paid'&&updated.delivery_pending
+      if(notify||(updated.file_pending&&(updated.state==='paid'||updated.state==='refunding')))
+        await items.verifyOrderFile(updated)
+      if(notify&&gateway.delivered&&await book.canRead(updated.buyer,updated.version_id)){
         try{
           await gateway.delivered(updated)
         }catch{

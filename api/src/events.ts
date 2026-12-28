@@ -46,11 +46,13 @@ export async function applyEvent(db:Database,event:VerifiedEvent,query=false){
     else if(event.kind==='refunding' && (state==='paid'||state==='refunding')) state='refunding'
     else if(event.kind==='refund_failed' && (state==='paid'||state==='refunding')) state='paid'
     else throw new Problem(409,'退款状态需要复查')
-    if(state===order.state&&!order.needs_review)return
+    // A payment or another refund attempt cannot resolve an earlier partial refund.
+    const keepReview=order.needs_review&&order.trade!==null&&state!=='refunded'
+    if(state===order.state&&order.needs_review===keepReview)return
     const firstPayment=order.goods_id!=null&&!order.trade&&state==='paid'
-    await tx.query(`UPDATE orders SET state=$2,trade=$3,needs_review=false,
+    await tx.query(`UPDATE orders SET state=$2,trade=$3,needs_review=$5,
       file_pending=CASE WHEN $4 THEN true ELSE file_pending END,
       delivery_pending=CASE WHEN $4 THEN true ELSE delivery_pending END WHERE id=$1`,
-      [order.id,state,event.transaction,firstPayment])
+      [order.id,state,event.transaction,firstPayment,keepReview])
   })
 }

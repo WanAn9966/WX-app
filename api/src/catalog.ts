@@ -1,5 +1,6 @@
 import {approvalFor,type Release} from './release'
 import type {Mirror} from './cos'
+import type {Order} from './orders'
 import type {Database} from './postgres'
 import { randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
@@ -102,8 +103,24 @@ export function catalog(db:Database, dir:string,mirror?:Mirror,release?:Release)
     const row = await find(id)
     if (row.state === 'blocked') throw new Problem(403,'原件已停发')
     if (!row.file) throw new Problem(404,'尚未上传原件')
-    const path=await original(row.file)
+    const path=await original(row.file).catch(async error=>{
+      // A failed check affects every buyer of this version, including unused grants.
+      if(release)await db.query(`WITH affected AS (
+        UPDATE orders SET file_pending=true WHERE version_id=$1 AND state IN ('paid','refunding')
+          AND file_pending IS NOT TRUE RETURNING id
+      ) UPDATE downloads SET state=CASE WHEN state='ready' THEN 'cancelled' ELSE 'interrupted' END
+        WHERE order_id IN (SELECT id FROM affected) AND state IN ('ready','sending') AND NOT started`,[id])
+      throw error
+    })
     return {filename:row.file.filename,open:()=>createReadStream(path)}
+  }
+
+  async function verifyOrderFile(order:Order){
+    try{await openOriginal(order.version_id)}
+    catch{throw new Problem(503,'付款已记录，原件待核实，请联系店主')}
+    if(order.file_pending)await db.query(`UPDATE orders o SET file_pending=false FROM versions v
+      WHERE o.id=$1 AND o.version_id=v.id AND v.state IN ('preview','offline')
+      AND o.state IN ('paid','refunding') AND o.trade IS NOT NULL`,[order.id])
   }
 
   async function change(id:string, action:string, body: Meta & {reason?:string; replacing?:boolean; revision?:string}) {
@@ -163,6 +180,6 @@ export function catalog(db:Database, dir:string,mirror?:Mirror,release?:Release)
       return {...info,...(external?{versionId:id}:{}),...visual[meta.kind],id:product,bytes:file.bytes,filename:file.filename,publishedAt:shown_at.toISOString()}
     })
   }
-  return {create,change,upload,openOriginal,verifySale,visible,
+  return {create,change,upload,openOriginal,verifySale,verifyOrderFile,visible,
     list:async () => (await db.query<OwnerVersion>('SELECT *,xmin::text AS revision FROM versions ORDER BY created_at DESC')).rows}
 }

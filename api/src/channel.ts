@@ -23,7 +23,10 @@ export function registerOrders(app:FastifyInstance,db:Database,items:ReturnType<
   async function list(buyer:string|null){
     return (await db.query<OrderRow>(`
       SELECT o.id,o.product,o.version_id AS "versionId",v.meta->>'contact' AS contact,
-        CASE WHEN v.state='blocked' THEN v.reason WHEN o.file_pending AND o.state IN ('paid','refunding') THEN '原件待核实，请联系店主' END AS reason,v.file->>'filename' AS filename,v.meta->>'title' AS title,v.meta->>'version' AS version,
+        CASE WHEN v.state='blocked' THEN v.reason
+             WHEN o.file_pending AND o.state IN ('paid','refunding') THEN '原件待核实，请联系店主'
+             WHEN o.needs_review AND o.state IN ('paid','refunding') THEN '退款金额待核实，请核对微信账单' END AS reason,
+        v.file->>'filename' AS filename,v.meta->>'title' AS title,v.meta->>'version' AS version,
         (o.state='paid' AND o.delivery_pending IS TRUE) AS "deliveryPending",
         o.price,o.license,o.platform,o.created_at AS created,
         CASE WHEN o.needs_review THEN 'review'
