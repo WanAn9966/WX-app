@@ -101,14 +101,19 @@ fieldset{border:0;padding:0;min-width:0}
 .form h2:not(:first-child){border-top:1px solid var(--line);padding-top:24px;margin-top:30px}
 label{display:block;font-weight:600}
 .form label,.actions label{margin-top:17px}
-.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:end}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px;align-items:end}
+@media(min-width:651px){
+  .pair #field-error{grid-area:2/1}
+  .pair #field-error.version-error{grid-column:2}
+}
 .upload{position:relative;border:1px dashed #5174cc;background:#f5f8ff;text-align:center;padding:24px 10px;border-radius:14px;color:#1d4bcc}
 .upload svg{width:30px;height:30px}
 .upload b,.details small,.upload small{display:block;margin:5px 0}
 .upload input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
 .upload:focus-within{outline:3px solid var(--blue);outline-offset:2px}
 .upload.invalid{border-color:#be3333;background:#fff5f5}
-.field-error,.form [role=alert],.actions .risk{color:#b12727}
+#field-error,.field-error,.form [role=alert],.actions .risk{color:#b12727}
+.form [aria-invalid=true],.upload:has([aria-invalid=true]){border-color:#be3333}
 .actions .risk{border-top:1px solid var(--line);padding-top:16px;margin:6px 0 0}
 .details small{user-select:all}
 input[type=file]{min-width:0;max-width:100%}

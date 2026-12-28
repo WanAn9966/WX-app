@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,onMounted,ref} from 'vue'
+import {computed,nextTick,onMounted,ref,watchEffect} from 'vue'
 import {ArrowLeft,ArrowRight,Check,Circle,CodeXml,Eye,EyeOff,ChevronRight,CloudUpload,FileArchive,FileText,Layers,LogOut,Monitor,Plus,Search,ShieldCheck,SquarePen,PackageOpen,X} from 'lucide-vue-next'
 import Orders from './Orders.vue'
 import type {OrderRow} from '../../api/src/channel'
@@ -72,18 +72,38 @@ const steps=computed(()=>[
   {label:'公开说明',done:fields.every(([key])=>meta.value[key].trim())},
   {label:'授权确认',done:meta.value.approved}
 ])
+const complete=computed(()=>steps.value.every(step=>step.done))
 const chosenName=computed(()=>!locked.value&&selected.value?selected.value.name:current.value?.file?.filename)
+const savedValues=ref('')
+const values=computed(()=>JSON.stringify([meta.value,amount.value,tags.value,reason.value]))
+const dirty=computed(()=>screen.value==='editor'&&(!!selected.value||values.value!==savedValues.value))
+function canLeave(){
+  return !dirty.value||window.confirm('有未保存的更改。离开会丢失这些更改和已选文件，确认离开？')
+}
+watchEffect(cleanup=>{
+  if(!dirty.value)return
+  const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=true}
+  window.addEventListener('beforeunload',warn)
+  cleanup(()=>window.removeEventListener('beforeunload',warn))
+})
 
 function discardStaleEdit(){
   selected.value=undefined
   screen.value='list'
 }
+async function readResponse(url:string,options?:RequestInit){
+  try{
+    const res=await fetch(url,options)
+    return {res,data:await res.json()}
+  }catch{
+    throw new Error(options?.method?'未能确认操作结果，请检查网络并核对记录后再提交':'无法获取最新记录，请检查网络后重新核对')
+  }
+}
 async function request(url:string,body?:object){
   const options:RequestInit=body instanceof File?
     {method:'PUT',headers:{'content-type':'application/octet-stream'},body}:
     body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{}
-  const res=await fetch(url,options)
-  const data=await res.json()
+  const {res,data}=await readResponse(url,options)
   if(!res.ok){
     if(res.status===403 && url!=='/login') {screen.value='login'; rows.value=[]; orders.value=[]; selected.value=undefined}
     if(res.status===409&&url.endsWith('/edit')){
@@ -112,24 +132,27 @@ async function login(){
   screen.value='list'
 }
 async function logout(){
+  if(!canLeave())return
   await request('/logout',{})
   rows.value=[]
   orders.value=[]
   selected.value=undefined
   screen.value='login'
 }
-onMounted(async()=>{
-  const res=await fetch('/owner/items')
-  if(res.ok){rows.value=await res.json();await run(async()=>{config.value=await request('/owner/release');screen.value='list'})}
+onMounted(()=>run(async()=>{
+  const {res,data}=await readResponse('/owner/items')
+  if(res.ok){rows.value=data;config.value=await request('/owner/release');screen.value='list'}
   else if(res.status!==403)error.value='无法打开商品列表，请检查本机服务'
-})
+}))
 function back(){
-  if(busy.value)return
+  if(busy.value||!canLeave())return
   screen.value='list'
   selected.value=undefined
   error.value=note.value=''
 }
 function edit(row?:Version,upgrade=false){
+  if(upgrade&&!canLeave())return
+  issue.value=undefined
   error.value=note.value=reason.value=''
   invalidFile.value=false
   selected.value=undefined
@@ -140,6 +163,7 @@ function edit(row?:Version,upgrade=false){
   if(upgrade){meta.value.version='';meta.value.approved=false}
   amount.value=row?price(row.meta.priceFen):''
   tags.value=meta.value.tags.join('，')
+  savedValues.value=values.value
   screen.value='editor'
   window.scrollTo(0,0)
 }
@@ -160,6 +184,29 @@ function choose(event:Event){
   selected.value=file
 }
 const validPrice=computed(()=>/^\d{1,6}(\.\d{1,2})?$/.test(amount.value)&&Number(amount.value)>0)
+const issue=ref<{field:string;message:string}>()
+function validation(field:string){
+  if(issue.value?.field===field)return {'aria-invalid':true,'aria-describedby':'field-error',onInput:()=>{issue.value=undefined}}
+}
+function firstIssue(preview:boolean){
+  if(!meta.value.title.trim())return {field:'title',message:'请填写商品标题'}
+  if(preview&&!meta.value.version.trim())return {field:'version',message:'请填写版本号'}
+  if(!validPrice.value)return {field:'price',message:'售价需大于 0，整数最多六位，最多两位小数'}
+  if(!preview)return
+  if(replacementMissing.value||!selected.value&&!current.value?.file)return {field:'file',message:'请选择 ZIP 或 PDF 原件'}
+  if(!meta.value.preview.trim())return {field:'preview',message:'请填写可公开的文字样例'}
+  for(const [field,label] of fields)if(!meta.value[field].trim())return {field,message:'请填写'+label}
+  if(!meta.value.approved)return {field:'approved',message:'请核实销售授权和文件内容后勾选确认'}
+}
+async function submit(preview=false){
+  issue.value=firstIssue(preview)
+  if(!issue.value)return run(()=>locked.value?action('price'):save(preview))
+  error.value=note.value=''
+  await nextTick()
+  const input=document.querySelector<HTMLElement>('[aria-describedby="field-error"]')!
+  input.focus({preventScroll:true})
+  input.scrollIntoView({block:'center'})
+}
 const priceChanged=computed(()=>!validPrice.value||fen()!==current.value?.meta.priceFen)
 function fen(){
   if(!validPrice.value)
@@ -185,8 +232,6 @@ async function upload(op:'file'|'restore',revision:string){
   }finally{note.value=''}
 }
 async function save(preview:boolean){
-  if(preview&&replacementMissing.value)throw new Error('请先选择有效的原件')
-  if(!meta.value.title.trim())throw new Error('请填写商品标题')
   meta.value.priceFen=fen()
   meta.value.tags=tags.value.split(/[,，]/).map(t=>t.trim()).filter(Boolean)
   let revision:string
@@ -205,6 +250,7 @@ async function save(preview:boolean){
     discardStaleEdit()
     throw new Error('草稿已更新，请重新打开后核对')
   }
+  savedValues.value=values.value
   if(preview)await action('preview')
   else note.value='草稿已保存在本机工作台，尚未发布'
 }
@@ -286,22 +332,26 @@ async function action(type:string){
         <fieldset :disabled="busy" class="layout">
           <div class="card form">
             <h2><SquarePen/>商品信息</h2>
-            <label>商品标题<input v-model="meta.title" :readonly="locked" maxlength="70" placeholder="例如 Java 高频面试题集"></label>
+            <label>商品标题<input v-model="meta.title" v-bind="validation('title')" :readonly="locked" maxlength="70" placeholder="例如 Java 高频面试题集"></label>
+            <p v-if="issue?.field==='title'" id="field-error">{{issue.message}}</p>
             <div class="pair">
               <label>分类<select v-model="meta.kind" :disabled="locked"><option v-for="(name,key) in kinds" :key="key" :value="key">{{name}}</option></select></label>
-              <label>版本号<input v-model="meta.version" :readonly="locked" maxlength="30" placeholder="例如 2.0"></label>
+              <label>版本号<input v-model="meta.version" v-bind="validation('version')" :readonly="locked" maxlength="30" placeholder="例如 2.0"></label>
+              <p v-if="issue?.field==='version'" id="field-error" class="version-error">{{issue.message}}</p>
             </div>
-            <div class="pair"><label>售价（元）<input v-model="amount" inputmode="decimal" placeholder="0.00"></label>
+            <div class="pair"><label>售价（元）<input v-model="amount" v-bind="validation('price')" inputmode="decimal" placeholder="0.00"></label>
+              <p v-if="issue?.field==='price'" id="field-error">{{issue.message}}</p>
               <label v-if="!locked">技术标签（选填）<input v-model="tags" placeholder="用逗号分隔"></label>
-              <button v-else class="secondary" @click="run(()=>action('price'))">保存新售价</button>
+              <button v-else class="secondary" @click="submit()">保存新售价</button>
             </div>
             <h2><PackageOpen/>交付原件</h2>
             <label v-if="!locked" class="upload" :class="{invalid:invalidFile}">
               <CloudUpload/><b>{{chosenName || '选择 ZIP 或 PDF 文件'}}</b>
               <small v-if="selected">{{size(selected.size)}} · 保存时上传并校验</small>
               <small v-else>单个文件不超过 200 MB，保存时上传并校验</small>
-              <input type="file" :aria-invalid="invalidFile" aria-label="选择原件" ref="fileInput" accept=".pdf,.zip" @change="choose">
+              <input type="file" :aria-invalid="invalidFile" v-bind="validation('file')" aria-label="选择原件" ref="fileInput" accept=".pdf,.zip" @change="choose">
             </label>
+            <p v-if="issue?.field==='file'" id="field-error">{{issue.message}}</p>
             <p v-if="invalidFile && !locked" class="field-error">请选择非空且不超过 200 MB 的 ZIP 或 PDF</p>
             <p v-if="current?.pending" role="alert">替换原件尚未完成，请重新选择文件后保存。原文件不会随新说明展示。</p>
             <div v-if="current?.file" class="details">
@@ -315,9 +365,14 @@ async function action(type:string){
               </details>
             </div>
             <h2><FileText/>公开介绍</h2>
-            <label>文字样例<textarea v-model="meta.preview" :readonly="locked" maxlength="4000" placeholder="只填写允许公开的节选，不要粘贴原件地址"></textarea></label>
-            <label v-for="[key,label,hint] in fields" :key="key">{{label}}<input v-model="meta[key]" :readonly="locked" :placeholder="hint" maxlength="4000"></label>
-            <label class="check"><input type="checkbox" v-model="meta.approved" :disabled="locked">我已确认有权销售，文件不含密钥和个人隐私</label>
+            <label>文字样例<textarea v-model="meta.preview" v-bind="validation('preview')" :readonly="locked" maxlength="4000" placeholder="只填写允许公开的节选，不要粘贴原件地址"></textarea></label>
+            <p v-if="issue?.field==='preview'" id="field-error">{{issue.message}}</p>
+            <template v-for="[key,label,hint] in fields" :key="key">
+              <label>{{label}}<input v-model="meta[key]" v-bind="validation(key)" :readonly="locked" :placeholder="hint" maxlength="4000"></label>
+              <p v-if="issue?.field===key" id="field-error">{{issue.message}}</p>
+            </template>
+            <label class="check"><input type="checkbox" v-model="meta.approved" v-bind="validation('approved')" :disabled="locked">我已确认有权销售，文件不含密钥和个人隐私</label>
+            <p v-if="issue?.field==='approved'" id="field-error">{{issue.message}}</p>
           </div>
           <aside>
             <section class="card previewCard" aria-label="买家视图预览">
@@ -345,8 +400,8 @@ async function action(type:string){
                 <span v-for="step in steps" :key="step.label" :class="{checked:step.done}">
                   <Check v-if="step.done" aria-hidden="true"/><Circle v-else aria-hidden="true"/><span class="sr-only">{{step.done?'已填':'待填'}}</span>{{step.label}}
                 </span>
-                <button class="primary" :disabled="replacementMissing" @click="run(()=>save(true))">保存并在本机展示</button>
-                <button class="secondary" @click="run(()=>save(false))">保存草稿</button>
+                <button :class="complete?'primary':'secondary'" :disabled="replacementMissing" @click="submit(true)">保存并在本机展示</button>
+                <button :class="complete?'secondary':'primary'" @click="submit()">保存草稿</button>
               </template>
               <template v-else-if="current">
                 <details class="release-ids"><summary>商品与版本编号</summary>
@@ -361,7 +416,7 @@ async function action(type:string){
                     <button v-if="!current.published" :disabled="priceChanged" class="primary" @click="run(()=>action('publish'))">发布到小程序</button>
                   </template>
                 </template>
-                <button class="primary" @click="edit(current,true)"><Plus/>发布新版本草稿</button>
+                <button class="primary" @click="edit(current,true)"><Plus/>新建版本草稿</button>
                 <button class="secondary" v-if="current.state==='preview'" @click="run(()=>action('offline'))">普通下架</button>
                 <p v-if="current.state==='offline'">{{current.reason}}</p>
                 <button class="secondary" v-if="current.state==='offline'" @click="run(()=>action('preview'))">恢复本机展示</button>

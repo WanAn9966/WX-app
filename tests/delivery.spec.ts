@@ -9,6 +9,83 @@ import type {Release} from '../api/src/release'
 import jsQR from 'jsqr'
 import {seed} from './order-sample'
 
+test.describe('店主编辑保护',()=>{
+  test.use({hasTouch:true,viewport:{width:360,height:780}})
+  let root:string,app:Awaited<ReturnType<typeof createApp>>
+  test.beforeEach(async({page})=>{
+    root=await mkdtemp(join(tmpdir(),'study-draft-'))
+    app=await createApp({root,password:'local-test',web:true})
+    const url=await app.listen({host:'127.0.0.1',port:0})
+    await page.request.post(url+'/login',{data:{password:'local-test'}})
+    await page.goto(url)
+    await page.getByRole('button',{name:'新建商品'}).tap()
+  })
+  test.afterEach(async()=>{
+    await app.close()
+    await rm(root,{recursive:true,force:true})
+  })
+
+  test('取消离开保留原件，保存后返回不再询问',async({page})=>{
+    const prompts:string[]=[]
+    page.on('dialog',async dialog=>{prompts.push(dialog.type());await dialog.dismiss()})
+    const back=page.getByRole('button',{name:'资料管理',exact:true})
+    await page.getByLabel('选择原件').setInputFiles({name:'keep.zip',mimeType:'application/zip',
+      buffer:Buffer.from(zipSync({'demo.txt':Buffer.from('demo')}))})
+    await back.tap()
+    expect(prompts).toEqual(['confirm'])
+    await page.getByLabel('商品标题').fill('保留编辑')
+    await page.getByRole('button',{name:'退出'}).tap()
+    await Promise.all([page.waitForEvent('dialog',{timeout:3000}),page.evaluate(()=>location.reload())])
+    expect(prompts).toEqual(['confirm','confirm','beforeunload'])
+    await expect(page.getByLabel('商品标题')).toHaveValue('保留编辑')
+    await expect(page.getByLabel('选择原件')).toHaveValue(/keep\.zip$/)
+    await page.getByPlaceholder('0.00').fill('9.90')
+    await page.getByRole('button',{name:'保存草稿'}).tap()
+    await expect(page.getByRole('status')).toContainText('草稿已保存')
+    await back.tap()
+    await expect(page.getByRole('button',{name:/保留编辑/})).toContainText('keep.zip')
+    expect(prompts).toHaveLength(3)
+  })
+
+  test('保存与展示聚焦首个未填项，未完成展示仍可保存草稿',async({page})=>{
+    const save=page.getByRole('button',{name:'保存草稿'})
+    const show=page.getByRole('button',{name:'保存并在本机展示'})
+    const title=page.getByLabel('商品标题'),price=page.getByPlaceholder('0.00')
+    await save.tap()
+    await expect(title).toBeFocused()
+    await expect(title).toHaveAccessibleDescription(/标题/)
+    await title.fill('移动端项目')
+    await price.fill('0.001')
+    await save.tap()
+    await expect(price).toBeFocused()
+    await expect(price).toHaveAccessibleDescription(/两位小数/)
+    await price.fill('9.90')
+    await show.tap()
+    await expect(page.getByLabel('选择原件')).toBeFocused()
+    await expect(page.getByLabel('选择原件')).toHaveAccessibleDescription(/原件/)
+    await page.getByLabel('选择原件').setInputFiles({name:'demo.zip',mimeType:'application/zip',
+      buffer:Buffer.from(zipSync({'demo.txt':Buffer.from('demo')}))})
+    await show.tap()
+    await expect(page.getByLabel('文字样例')).toBeFocused()
+    await expect(page.getByLabel('文字样例')).toBeInViewport()
+    await expect(page.getByLabel('文字样例')).toHaveAccessibleDescription(/样例/)
+    await save.tap()
+    await expect(page.getByRole('status')).toContainText('草稿已保存')
+  })
+
+  test('保存请求断线时保留填写内容并提示核对结果',async({page})=>{
+    await page.getByLabel('商品标题').fill('断线测试')
+    await page.getByPlaceholder('0.00').fill('9.90')
+    await page.route('**/owner/drafts',route=>route.abort('internetdisconnected'),{times:1})
+    const save=page.getByRole('button',{name:'保存草稿'})
+    await save.tap()
+    await expect(page.getByRole('status')).toContainText(/网络.*核对/)
+    await expect(page.getByLabel('商品标题')).toHaveValue('断线测试')
+    await save.tap()
+    await expect(page.getByRole('status')).toContainText('草稿已保存')
+  })
+})
+
 test('工作台可用键盘恢复操作，长文件和授权在窄屏可读',async({page})=>{
   const root=await mkdtemp(join(tmpdir(),'study-workbench-'))
   const app=await createApp({root,password:'local-test',web:true})
@@ -95,6 +172,7 @@ test('店主按商品、订单号和状态查售后与传输记录',async({page,
     await click('返回资料')
     await expect(page.getByText('资料管理')).toBeVisible()
     await page.getByRole('button',{name:/Java 面试题集/}).click()
+    await expect(page.getByRole('button',{name:'新建版本草稿'})).toBeVisible()
     await page.getByText('恢复相同内容的备份').click()
     await page.getByLabel('选择备份').setInputFiles({name:'renamed.zip',mimeType:'application/zip',buffer:Buffer.from('test')})
     const buyerPreview=page.getByRole('region',{name:'买家视图预览'})
