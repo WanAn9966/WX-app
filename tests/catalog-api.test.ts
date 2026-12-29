@@ -57,6 +57,19 @@ it('匿名、错误口令和跨站请求均不能管理商品', async () => {
   expect((await app.inject({method:'POST',url:'/owner/drafts',headers:{cookie,origin:'https://other.invalid'},payload:input})).statusCode).toBe(403)
 })
 
+it('30 天后服务端拒绝旧登录，重新登录会撤销先前的会话',async()=>{
+  const earlier=cookie
+  await login()
+  expect((await app.inject({url:'/owner/items',headers:{cookie:earlier}})).statusCode).toBe(403)
+  const now=Date.now()
+  const clock=vi.spyOn(Date,'now').mockReturnValue(now+30*24*60*60*1000+1000)
+  try{
+    expect((await app.inject({url:'/owner/items',headers:{cookie}})).statusCode).toBe(403)
+  }finally{clock.mockRestore()}
+  await login()
+  expect((await app.inject({url:'/owner/items',headers:{cookie}})).statusCode).toBe(200)
+})
+
 it('已登记替换的草稿在原件传输失败后可以用原修订号安全重试',async()=>{
   const {id,revision}=(await post('/owner/drafts',{...input,replacing:true,draftId:randomUUID()})).json()
   const put=(payload:Buffer)=>app.inject({method:'PUT',url:'/owner/'+id+'/file?name=retry.zip&revision='+revision,
@@ -266,14 +279,13 @@ it('开始取件时连接断开，传输记录标为中断',async()=>{
   expect(result.rawPayload).toEqual(zipBytes)
 })
 
-it('存储重启后可打开原文件，损坏时阻止展示，恢复仅接受相同内容，旧会话失效',async()=>{
+it('重启后登录与原件仍可用，损坏时阻止展示，退出后旧会话失效',async()=>{
   const id = await draft()
   const bytes = zip('saved')
   await upload(id,bytes)
   await app.close()
   app = await createApp(config)
-  expect((await app.inject({url:'/owner/items',headers:{cookie}})).statusCode).toBe(403)
-  await login()
+  expect((await app.inject({url:'/owner/items',headers:{cookie}})).statusCode).toBe(200)
   expect((await read(id)).rawPayload).toEqual(bytes)
   const file = (await list()).find((x:any)=>x.id===id).file
   await writeFile(join(root,'objects',file.sha256), 'damaged')

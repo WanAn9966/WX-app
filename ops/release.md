@@ -11,7 +11,7 @@ docker compose up -d --build --wait
 docker compose exec store cat /tmp/store-password
 ```
 
-打开 [本机工作台](http://127.0.0.1:3217)，使用终端显示的口令。容器每次启动会生成新口令。口令只写在容器临时目录，不出现在服务日志中。数据位于命名卷 store-data 的 /data/local。停止使用 `docker compose stop`。保留数据卷，勿使用带 -v 的 down 命令。
+打开 [本机工作台](http://127.0.0.1:3217)，首次使用终端显示的店主口令登录。同一浏览器最多保持登录 30 天，重启容器后可以继续使用。主动退出、到期或在另一浏览器登录后需要重新验证。口令保存在命名卷的 `/data/local/.owner-password`，容器内可通过 `/tmp/store-password` 查看，服务日志不输出口令。业务备份排除登录会话和口令。停止使用 `docker compose stop`。保留数据卷，勿使用带 -v 的 down 命令。
 
 ## Docker 备份
 

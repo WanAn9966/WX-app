@@ -33,7 +33,7 @@ function focusScreen(el:Element){
   if(document.activeElement!==document.body)return
   el.querySelector<HTMLElement>('h1')?.focus()
 }
-const screen=ref<'orders'|'login'|'list'|'editor'>('login')
+const screen=ref<'loading'|'orders'|'login'|'list'|'editor'>('loading')
 const password=ref(''), busy=ref(false), error=ref(''), note=ref('')
 type Config={external:boolean;configured:boolean;sales:boolean;approvals?:{versionId:string;kind:string;priceFen:number;platforms:string[]}[]}
 const config=ref<Config>()
@@ -144,9 +144,13 @@ async function logout(){
   screen.value='login'
 }
 onMounted(()=>run(async()=>{
-  const {res,data}=await readResponse('/owner/items')
-  if(res.ok){rows.value=data;config.value=await request('/owner/release');screen.value='list'}
-  else if(res.status!==403)error.value='无法打开商品列表，请检查本机服务'
+  try{
+    const {res,data}=await readResponse('/owner/items')
+    if(res.ok){rows.value=data;config.value=await request('/owner/release');screen.value='list'}
+    else if(res.status!==403)error.value='无法打开商品列表，请检查本机服务'
+  }finally{
+    if(screen.value==='loading')screen.value='login'
+  }
 }))
 function back(){
   if(busy.value||!canLeave())return
@@ -303,18 +307,19 @@ async function action(type:string){
 
 <template>
   <header><div class="wrap head"><div class="brand"><i><Layers/></i>程序员藏宝阁</div><span class="divider"></span><span class="head-context">店主工作台</span>
-    <span class="local"><ShieldCheck aria-hidden="true"/>{{screen==='login'?'私有访问':config?.external?'店主管理':'仅本机'}}</span>
-    <button v-if="screen!=='login'" class="plain" :disabled="busy" @click="run(logout)"><LogOut/>退出</button>
+    <span class="local"><ShieldCheck aria-hidden="true"/>{{config?.external?'店主管理':'私有访问'}}</span>
+    <button v-if="screen!=='login'&&screen!=='loading'" class="plain" :disabled="busy" @click="run(logout)"><LogOut/>退出</button>
   </div></header>
   <main class="wrap">
     <Transition name="switch" mode="out-in" @after-enter="focusScreen">
-      <form v-if="screen==='login'" class="login card" @submit.prevent="run(login)">
+      <p v-if="screen==='loading'" class="empty" role="status">正在打开工作台</p>
+      <form v-else-if="screen==='login'" class="login card" @submit.prevent="run(login)">
         <div class="folder" aria-hidden="true"><span><FileText/></span><span><CodeXml/></span><i><Layers/></i></div>
         <h1 tabindex="-1">店主登录</h1>
-        <p>使用服务启动时生成的口令，管理资料和订单。</p>
+        <p>在此浏览器登录后，可保持登录 30 天。</p>
         <label for="owner-password">店主口令</label>
         <div class="secret">
-          <input id="owner-password" ref="passwordField" :type="reveal?'text':'password'" required v-model="password" placeholder="本次启动的登录口令" autocomplete="current-password">
+          <input id="owner-password" ref="passwordField" :type="reveal?'text':'password'" required v-model="password" autocomplete="current-password">
           <button type="button" class="plain" :aria-label="reveal?'隐藏口令':'显示口令'" @click="reveal=!reveal"><EyeOff v-if="reveal"/><Eye v-else/></button>
         </div>
         <button class="primary" :disabled="busy">{{busy?'正在登录':'进入工作台'}}<ArrowRight/></button>

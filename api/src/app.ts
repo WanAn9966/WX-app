@@ -26,7 +26,7 @@ export async function createApp({root,password,web=false,identify,postgres,mirro
     console.error(err.message)
     return reply.code(500).send({message:'本机服务出现异常，请查看终端'})
   })
-  identity(app,password,release?.origin)
+  identity(app,db,password,release?.origin)
   registerDownloads(app,db,items)
   registerOrders(app,db,items,identify,release)
   app.get<{Querystring:{platform?:string}}>('/catalog',async req=>{

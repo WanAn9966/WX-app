@@ -9,6 +9,47 @@ import type {Release} from '../api/src/release'
 import jsQR from 'jsqr'
 import {seed} from './order-sample'
 
+test('店主登录后刷新和重启均可继续使用，主动退出后需重新登录',async({browser})=>{
+  const root=await mkdtemp(join(tmpdir(),'study-owner-session-'))
+  const firstBrowser=await browser.newContext({viewport:{width:360,height:760},hasTouch:true})
+  let restartedBrowser:Awaited<ReturnType<typeof browser.newContext>>|undefined
+  let app:Awaited<ReturnType<typeof createApp>>|undefined
+  try{
+    const config={root,password:'local-test',web:true}
+    app=await createApp(config)
+    const url=await app.listen({host:'127.0.0.1',port:0})
+    const page=await firstBrowser.newPage()
+    await page.goto(url)
+    await page.getByLabel('店主口令').fill(config.password)
+    await page.getByRole('button',{name:'进入工作台'}).tap()
+    await expect(page.getByRole('heading',{name:'资料管理'})).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('heading',{name:'资料管理'})).toBeVisible()
+    const saved=await firstBrowser.storageState()
+    const cookie=saved.cookies.find(item=>item.name==='store')!
+    expect(cookie.expires-Date.now()/1000).toBeGreaterThan(29*24*3600)
+    expect(cookie.httpOnly).toBe(true)
+    expect(cookie.sameSite).toBe('Strict')
+
+    await app.close()
+    app=undefined
+    app=await createApp(config)
+    await app.listen({host:'127.0.0.1',port:Number(new URL(url).port)})
+    restartedBrowser=await browser.newContext({storageState:saved})
+    const restored=await restartedBrowser.newPage()
+    await restored.goto(url)
+    await expect(restored.getByRole('heading',{name:'资料管理'})).toBeVisible()
+    await restored.getByRole('button',{name:'退出',exact:true}).press('Enter')
+    await expect(restored.getByLabel('店主口令')).toBeVisible()
+    expect((await firstBrowser.request.get(url+'/owner/items')).status()).toBe(403)
+  }finally{
+    await restartedBrowser?.close()
+    await firstBrowser.close()
+    await app?.close()
+    await rm(root,{recursive:true,force:true})
+  }
+})
+
 test.describe('店主编辑保护',()=>{
   test.use({hasTouch:true,viewport:{width:360,height:780}})
   let root:string,app:Awaited<ReturnType<typeof createApp>>
@@ -211,7 +252,7 @@ test('店主按商品、订单号和状态查售后与传输记录',async({page,
   try{
     const url=await app.listen({host:'127.0.0.1',port:0})
     await page.goto(url)
-    await page.getByPlaceholder('本次启动的登录口令').fill('local-test')
+    await page.getByLabel('店主口令').fill('local-test')
     const click=(name:string)=>page.getByRole('button',{name,exact:true}).click({timeout:4000})
     await click('进入工作台')
     await click('订单管理')
